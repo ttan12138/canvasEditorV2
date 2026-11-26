@@ -1,7 +1,11 @@
 import type { Command, IElement } from '../editor'
 import type { IImageCaption } from '../editor/interface/Element'
-import type { IControl } from '../editor/interface/Control'
+import type {
+  IControl,
+  ISetControlValueOption
+} from '../editor/interface/Control'
 import type { IAnnotationStyle } from '../editor/interface/Editor'
+import type { IConditionBlock } from '../editor/interface/Condition'
 import type { ITableCellInfo } from '../editor/interface/table/Td'
 import type { IPadding } from '../editor/interface/Common'
 import {
@@ -370,16 +374,50 @@ function computeImageSize(input: IImageSizeInput): {
  *   按单元格尺寸自适应（优先按宽自适应），可通过 count 均分
  */
 /**
+ * 从 conditions 的块数据中收集所有已声明的 key。
+ * 是否为条件变量以 conditions 为准，不依赖 setConditionValue 的返回值。
+ */
+function collectDeclaredConditionKeys(command: Command): Set<string> {
+  const keys = new Set<string>()
+  const blocks = command.getConditions?.() || []
+  for (const block of blocks) {
+    for (const item of block.values || []) {
+      if (item.key) keys.add(item.key)
+    }
+  }
+  return keys
+}
+
+/**
  * 事件驱动等待：先尝试 apply；若控件尚未渲染（controlId 未分配）导致匹配失败，
  * 则监听 contentChange 事件——setData 渲染完成（控件 id 分配）后会触发该事件，
  * 届时再执行 apply。最多等待 timeout 毫秒（兜底），避免占位符错误时无限监听。
+ *
+ * targetNames：本次要替换的占位符名。只等待文档中真实存在的占位符：
+ * - 控件存在但 controlId 尚未分配 → 值得等待渲染；
+ * - 模板里根本没有该占位符 → 后续不会再有 contentChange 让它出现，
+ *   立即返回，避免每次都吃满 1500ms 超时（如签章/二维码等模板未配置的占位符）。
+ * 占位符存在性用 getDistinctPlaceholders 判断，它直接读元素的 control.placeholder，
+ * 不依赖 controlId，因此在渲染前后都可靠；批量场景中混有不存在占位符时，
+ * 由调用方把它们从等待条件中剔除，避免 apply 永远为假。
  */
 function waitControlReady(
   command: Command,
   apply: () => boolean,
-  timeout = 1500
+  timeout = 1500,
+  targetNames?: string[]
 ): Promise<boolean> {
   if (apply()) return Promise.resolve(true)
+  if (targetNames && targetNames.length) {
+    const existed = new Set(
+      typeof command.getDistinctPlaceholders === 'function'
+        ? command.getDistinctPlaceholders() || []
+        : targetNames
+    )
+    if (!targetNames.some(name => existed.has(name))) {
+      return Promise.resolve(false)
+    }
+  }
   const eventBus = command.getEventBus?.()
   if (!eventBus) {
     return Promise.resolve(false)
@@ -478,6 +516,19 @@ export async function setControlValueByPlaceholder(
     }
   }
 
+  // 是否为条件变量以 conditions 为准：块 values[].key 中声明过的 name 即条件变量。
+  // 纯条件变量没有对应控件，写入 conditions 后无需等待控件渲染的 1500ms 兜底超时。
+  const conditionHit = collectDeclaredConditionKeys(command).has(payload.name)
+  // 条件逻辑块双写：name 命中已声明 key 时写入 conditions[].values；
+  // 未声明的 key 保持原控件逻辑不变。此处只写数据，不触发求值/渲染。
+  if (valueType === 'VALUE') {
+    try {
+      command.setConditionValue?.(payload.name, textValue)
+    } catch (error) {
+      console.warn('[condition] 写入条件值失败', error)
+    }
+  }
+
   // 2. 根据 placeholder 查找控件 id（抽成函数，便于在 await 之后重新取最新 id）
   const matchTargetIds = (): string[] => {
     const list = command.getControlList()
@@ -506,9 +557,12 @@ export async function setControlValueByPlaceholder(
       }
       return targetIds.length > 0
     }
-    // 控件 controlId 在 setData 渲染后才分配；若首次未匹配到（文档未渲染完），
-    // 监听 contentChange 事件——渲染完成后（控件 id 分配）自动重试，而非轮询
-    await waitControlReady(command, applyText)
+    // 纯条件变量（命中已声明 key、且没有同名控件）在步骤 1 已直接写入条件值，
+    // 无需再等待渲染：这类 key 本就没有控件，等满 1500ms 只是空耗。
+    // 判定顺序：先同步尝试一次，命中控件即完成；只有未命中控件且非条件 key 时才等待。
+    if (!conditionHit || matchTargetIds().length > 0) {
+      await waitControlReady(command, applyText, 1500, [payload.name])
+    }
     return
   }
 
@@ -648,19 +702,140 @@ export async function setControlValueByPlaceholder(
   }
   // 控件 controlId 在 setData 渲染后才分配；若首次未匹配到（文档未渲染完），
   // 监听 contentChange 事件——渲染完成后（控件 id 分配）自动重试，而非轮询
-  await waitControlReady(command, applyImage)
+  await waitControlReady(command, applyImage, 1500, [payload.name])
 }
 
 /**
- * 需求4/5（批量）：一次性按多个 placeholder 设置控件值（支持文本/图片）
- * 内部顺序执行每个 payload，避免并发修改控件内部状态。
- * @returns 完成 Promise
+ * 需求4/5（批量）：一次性按多个 placeholder 设置控件值（支持文本/图片）。
+ * 性能要点：
+ * - 统一建立一次 placeholder -> controlId 映射，不再逐条扫描控件列表；
+ * - 文本值一次性通过 executeSetControlValueList 提交，仅触发一次重绘
+ *   （单条 executeSetControlValue 每条都会 setValueListById -> render）；
+ * - 区分「纯条件变量」与「真实控件占位符」：条件变量没有同名控件，
+ *   写入 conditions 后立即返回，不参与 waitControlReady 的 1500ms 兜底等待；
+ * - 只有确实存在尚未渲染的控件占位符时才等待一次 contentChange，
+ *   且等待条件为「所有待替换控件都已出现」，不再被条件变量拖累。
  */
 export async function setControlValuesByPlaceholder(
   command: Command,
   payloads: IReplaceControlPayload[]
 ): Promise<void> {
+  if (!payloads.length) return
+
+  const collectPlaceholderIds = (): Map<string, string[]> => {
+    const controlIds = Array.from(
+      new Set(
+        command
+          .getControlList()
+          .map(element => element.controlId)
+          .filter((id): id is string => !!id)
+      )
+    )
+    const map = new Map<string, string[]>()
+    for (const id of controlIds) {
+      const values = command.getControlValue({ id })
+      for (const item of values || []) {
+        if (item.placeholder) {
+          const ids = map.get(item.placeholder) || []
+          ids.push(id)
+          map.set(item.placeholder, ids)
+        }
+      }
+    }
+    return map
+  }
+
+  // 计算每条的文本值（与单条 setControlValueByPlaceholder 的规则一致）
+  const getValueText = (payload: IReplaceControlPayload): string => {
+    const payloadType: IReplaceValueType =
+      payload.valueType ?? (payload.isImage ? 'IMAGE' : 'VALUE')
+    if (payloadType !== 'VALUE') return ''
+    if (payload.value != null) return payload.value
+    if (payload.values?.length) {
+      return payload.values
+        .filter(
+          v =>
+            (v.valueType ?? (v.isImage ? 'IMAGE' : payloadType)) === 'VALUE'
+        )
+        .map(v => v.value ?? '')
+        .join('')
+    }
+    return ''
+  }
+
+  let placeholderIds = collectPlaceholderIds()
+
+  // 1. 是否为条件变量以 conditions 为准（块 values[].key 声明过的 name）。
+  //    这些 name 没有对应控件时属于纯数据源变量，不应等待控件渲染。
+  const conditionKeys = collectDeclaredConditionKeys(command)
+  const textCache = new Map<string, string>()
   for (const payload of payloads) {
+    const payloadType: IReplaceValueType =
+      payload.valueType ?? (payload.isImage ? 'IMAGE' : 'VALUE')
+    if (payloadType !== 'VALUE') continue
+    const text = getValueText(payload)
+    textCache.set(payload.name, text)
+    try {
+      command.setConditionValue?.(payload.name, text)
+    } catch (error) {
+      console.warn('[condition] 写入条件值失败', error)
+    }
+  }
+
+  // 2. 仅等待「文档中真实存在、且尚未分配 controlId」的控件占位符。
+  //    模板里没有的占位符不会再触发 contentChange，若参与等待条件会永远为假，
+  //    导致每次批量赋值都吃满 1500ms；条件变量同样不参与等待。
+  const placeholdersExistCheck =
+    typeof command.getDistinctPlaceholders === 'function'
+  const declaredPlaceholders = new Set(
+    placeholdersExistCheck ? command.getDistinctPlaceholders() || [] : []
+  )
+  const pendingNames = payloads
+    .filter(
+      payload =>
+        !conditionKeys.has(payload.name) &&
+        (!placeholdersExistCheck || declaredPlaceholders.has(payload.name)) &&
+        !placeholderIds.has(payload.name)
+    )
+    .map(payload => payload.name)
+  if (pendingNames.length) {
+    const pendingSet = new Set(pendingNames)
+    await waitControlReady(
+      command,
+      () => {
+        placeholderIds = collectPlaceholderIds()
+        return !payloads.some(
+          payload =>
+            pendingSet.has(payload.name) && !placeholderIds.has(payload.name)
+        )
+      },
+      1500,
+      pendingNames
+    )
+  }
+
+  // 3. 文本控件一次性批量提交（内部仅在末尾 render 一次）；
+  //    图片需要按单元格尺寸计算，沿用单条逻辑（此时控件已命中，不会等待）。
+  const valueOptions: ISetControlValueOption[] = []
+  const imagePayloads: IReplaceControlPayload[] = []
+  for (const payload of payloads) {
+    const ids = placeholderIds.get(payload.name)
+    if (!ids?.length) continue
+    const payloadType: IReplaceValueType =
+      payload.valueType ?? (payload.isImage ? 'IMAGE' : 'VALUE')
+    if (payloadType === 'VALUE') {
+      const value = textCache.get(payload.name) ?? ''
+      for (const id of ids) {
+        valueOptions.push({ id, value })
+      }
+    } else {
+      imagePayloads.push(payload)
+    }
+  }
+  if (valueOptions.length) {
+    command.executeSetControlValueList(valueOptions)
+  }
+  for (const payload of imagePayloads) {
     await setControlValueByPlaceholder(command, payload)
   }
 }
@@ -880,6 +1055,35 @@ function applyImageControlConfig(
   // 逐个调用会导致后续 id 失效（多个图片控件时尤为明显）
   command.executeSetControlPropertiesList(list)
   return ids.length
+}
+
+/** 载入/替换条件逻辑块（会立即求值并重绘） */
+export function setConditions(
+  command: Command,
+  conditions?: IConditionBlock[]
+): void {
+  command.setConditions(conditions)
+}
+
+export function getConditions(command: Command): IConditionBlock[] {
+  return command.getConditions()
+}
+
+/** 条件变量批量赋值后统一提交，避免逐个赋值反复触发渲染 */
+export function applyConditions(command: Command): boolean {
+  return command.applyConditions()
+}
+
+/**
+ * 只写条件变量，不查找控件、不等待渲染、不触发重绘。
+ * 适用于仅作为数据源、没有对应占位符控件的 key。
+ */
+export function setConditionValueByKey(
+  command: Command,
+  key: string,
+  value: unknown
+): boolean {
+  return command.setConditionValue(key, value)
 }
 
 /**

@@ -81,7 +81,14 @@ const picking = ref(false)
 
 const allCells = ref<ITableCellInfo[]>([])
 
+// 组件可能随模板切换反复挂载，同一个 editor 上只注册一次菜单与事件监听，
+// 避免右键菜单出现多条「配置单元格(子表/联动)」以及监听器重复触发。
+let registeredEditor: Editor | null = null
+let registeredHandlers: Array<[string, (payload: any) => void]> = []
+
 const onReady = (editor: Editor) => {
+  if (registeredEditor === editor) return
+  registeredEditor = editor
   // 注册「配置单元格(子表/联动)」右键菜单项
   editor.register.contextMenuList([
     {
@@ -95,13 +102,19 @@ const onReady = (editor: Editor) => {
     }
   ])
   // 需求 8.4.2：编辑模式点击「子表占位符」单元格，打开配置对话框
-  editor.eventBus.on('cellPlaceholderClick', (e: { tdId: string }) => {
+  const placeholderClickHandler = (e: { tdId: string }) => {
     openCellDialog(e.tdId)
-  })
+  }
   // 需求 8.4：联动拾取模式——在已有表格上点选单元格
-  editor.eventBus.on('cellPick', (e: { tdId: string }) => {
+  const cellPickHandler = (e: { tdId: string }) => {
     onCellPick(e.tdId)
-  })
+  }
+  editor.eventBus.on('cellPlaceholderClick', placeholderClickHandler)
+  editor.eventBus.on('cellPick', cellPickHandler)
+  registeredHandlers = [
+    ['cellPlaceholderClick', placeholderClickHandler],
+    ['cellPick', cellPickHandler]
+  ]
 }
 ctx.onReady(onReady)
 
@@ -485,6 +498,13 @@ onMounted(() => {
 onUnmounted(() => {
   if (ctx.cellConfig.value?.openByName === openByName) {
     ctx.cellConfig.value = null
+  }
+  if (registeredEditor) {
+    registeredHandlers.forEach(([name, handler]) => {
+      registeredEditor!.eventBus.off(name, handler)
+    })
+    registeredHandlers = []
+    registeredEditor = null
   }
 })
 </script>

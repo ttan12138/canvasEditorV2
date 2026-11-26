@@ -79,6 +79,12 @@ import {
   IUpdateOption
 } from '../../interface/Editor'
 import { IColumnOption } from '../../interface/Column'
+import type {
+  IConditionBlock,
+  IConditionController,
+  IConditionRule,
+  IConditionStyle
+} from '../../interface/Condition'
 import {
   IDeleteElementByIdOption,
   IElement,
@@ -1803,6 +1809,216 @@ export class CommandAdapt {
 
   public getValueAsync(options?: IGetValueOption): Promise<IEditorResult> {
     return this.draw.getWorkerManager().getValue(options)
+  }
+
+  public setConditions(conditions?: IConditionBlock[]): void {
+    this.draw.setConditions(conditions)
+  }
+
+  public getConditions(): IConditionBlock[] {
+    return this.draw.getConditionManager().getConditions()
+  }
+
+  /** 仅写已声明 key，不触发求值/渲染 */
+  public setConditionValue(key: string, value: unknown): boolean {
+    return this.draw.getConditionManager().setValue(key, value)
+  }
+
+  /** 批量提交：一次求值 + 一次重绘 */
+  public applyConditions(): boolean {
+    return this.draw.applyConditions()
+  }
+
+  public addConditionBlock(
+    controller: IConditionController[],
+    keys: string[],
+    rule: IConditionRule,
+    style: IConditionStyle
+  ): number {
+    return this.draw.getConditionManager().addBlock(controller, keys, rule, style)
+  }
+
+  public updateConditionBlock(
+    index: number,
+    payload: {
+      keys?: string[]
+      rule?: IConditionRule
+      controller?: IConditionController[]
+      style?: IConditionStyle
+    }
+  ): boolean {
+    return this.draw.getConditionManager().updateBlock(index, payload)
+  }
+
+  public removeConditionBlock(index: number): boolean {
+    return this.draw.getConditionManager().removeBlock(index)
+  }
+
+  public generateConditionGroupId(): string {
+    return this.draw.getConditionManager().generateGroupId()
+  }
+
+  /** 按当前选区生成 controller：表格场景直接读原始 table/td，避免 zip 副本丢失 trList */
+  public getConditionController(groupId: string): IConditionController {
+    const range = this.draw.getRange().getRange()
+    const controller: IConditionController = { groupId }
+    const position = this.draw.getPosition().getPositionContext()
+    const table =
+      position.isTable && position.index !== undefined
+        ? this.draw.getOriginalElementList()[position.index]
+        : undefined
+    if (range.isCrossRowCol) {
+      const rowCol = this.draw.getTableParticle().getRangeRowCol()
+      if (rowCol?.length) {
+        // tableConceptId 必须指向表格自身的 conceptId，而非单元格的 conceptId，
+        // 否则 ConditionManager.isTdHidden 用 (table.conceptId, td.conceptId) 反查时无法命中。
+        if (table && !table.conceptId) table.conceptId = groupId
+        for (const row of rowCol) {
+          for (const td of row) {
+            if (!td.conceptId) td.conceptId = groupId
+            controller.tdConceptId = controller.tdConceptId || td.conceptId
+          }
+        }
+        if (table) controller.tableConceptId = table.conceptId
+        return controller
+      }
+    }
+    if (
+      position.isTable &&
+      position.index !== undefined &&
+      position.trIndex !== undefined &&
+      position.tdIndex !== undefined
+    ) {
+      const td =
+        table?.trList?.[position.trIndex]?.tdList?.[position.tdIndex]
+      if (table && td) {
+        if (!table.conceptId) table.conceptId = groupId
+        if (!td.conceptId) td.conceptId = groupId
+        controller.tableConceptId = table.conceptId
+        controller.tdConceptId = td.conceptId
+        return controller
+      }
+    }
+    const startElement = this.draw.getElementList()[range.startIndex]
+    controller.controlId = startElement?.controlId
+    controller.placeholder = startElement?.control?.placeholder
+    controller.text = startElement?.value
+    controller.range = { ...range }
+    return controller
+  }
+
+  /** 在 extension 上追加条件标记，不触碰 groupIds（编辑器分组功能专用） */
+  private markConditionExtension(element: IElement, groupId: string): void {
+    const extension = (element.extension || {}) as Record<string, unknown>
+    const ids = Array.isArray(extension.conditionGroupIds)
+      ? extension.conditionGroupIds
+      : []
+    if (!ids.includes(groupId)) {
+      extension.conditionGroupIds = [...ids, groupId]
+      this.draw.setElementProperty(element, { extension })
+    }
+  }
+
+  /** 给选区元素或单元格打持久化标识，供后续稳定反查 */
+  public markConditionElements(
+    elements: IElement[],
+    groupId: string,
+    table?: IElement,
+    td?: ITd
+  ): void {
+    if (table && td) {
+      if (!table.conceptId) table.conceptId = groupId
+      if (!td.conceptId) td.conceptId = groupId
+      this.markConditionExtension(td as unknown as IElement, groupId)
+      for (const element of td.value || []) {
+        this.markConditionExtension(element, groupId)
+      }
+    } else {
+      for (const element of elements) {
+        this.markConditionExtension(element, groupId)
+      }
+    }
+    this.draw.render()
+  }
+
+  /** 按当前选区/光标位置打标（表格场景使用原始单元格） */
+  public markConditionSelection(groupId: string): void {
+    const range = this.draw.getRange().getRange()
+    // 跨行/列选区：遍历选中的全部单元格，逐格打标
+    if (range.isCrossRowCol) {
+      const rowCol = this.draw.getTableParticle().getRangeRowCol()
+      if (rowCol) {
+        for (const row of rowCol) {
+          for (const td of row) {
+            if (!td.conceptId) td.conceptId = groupId
+            this.markConditionExtension(td as unknown as IElement, groupId)
+            for (const element of td.value) {
+              this.markConditionExtension(element, groupId)
+            }
+          }
+        }
+        this.draw.render()
+        return
+      }
+    }
+    const position = this.draw.getPosition().getPositionContext()
+    if (
+      position.isTable &&
+      position.index !== undefined &&
+      position.trIndex !== undefined &&
+      position.tdIndex !== undefined
+    ) {
+      const table = this.draw.getOriginalElementList()[position.index]
+      const td =
+        table?.trList?.[position.trIndex]?.tdList?.[position.tdIndex]
+      if (table && td) {
+        if (!table.conceptId) table.conceptId = groupId
+        if (!td.conceptId) td.conceptId = groupId
+        this.markConditionExtension(td as unknown as IElement, groupId)
+        for (const element of td.value || []) {
+          this.markConditionExtension(element, groupId)
+        }
+        this.draw.render()
+        return
+      }
+    }
+    const list = this.draw.getElementList()
+    const start = Math.max(0, Math.min(range.startIndex, range.endIndex))
+    const end = Math.max(range.startIndex, range.endIndex)
+    for (const element of list.slice(start, end + 1)) {
+      this.markConditionExtension(element, groupId)
+    }
+    this.draw.render()
+  }
+
+  /** 移除标识（含表格单元格），避免删除受控逻辑后残留标记 */
+  public unmarkConditionGroup(groupId: string): void {
+    const unmarkExtension = (element: IElement) => {
+      const extension = element.extension as Record<string, unknown> | undefined
+      if (!Array.isArray(extension?.conditionGroupIds)) return
+      const ids = (extension!.conditionGroupIds as unknown[]).filter(
+        id => id !== groupId
+      )
+      this.draw.setElementProperty(element, {
+        extension: { ...extension, conditionGroupIds: ids }
+      })
+    }
+    const walk = (elementList: IElement[]) => {
+      for (const element of elementList) {
+        unmarkExtension(element)
+        for (const tr of element.trList || []) {
+          for (const td of tr.tdList) {
+            if (td.conceptId === groupId) td.conceptId = undefined
+            unmarkExtension(td as unknown as IElement)
+            walk(td.value)
+          }
+        }
+      }
+    }
+    walk(this.draw.getHeaderElementList())
+    walk(this.draw.getOriginalMainElementList())
+    walk(this.draw.getFooterElementList())
+    this.draw.render()
   }
 
   public getAreaValue(

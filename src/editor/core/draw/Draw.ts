@@ -106,6 +106,8 @@ import {
 } from '../../dataset/enum/Editor'
 import { Control } from './control/Control'
 import { CascadeManager } from '../cascade/CascadeManager'
+import { ConditionManager } from '../condition/ConditionManager'
+import { CONDITION_STYLE_KEYS } from '../../interface/Condition'
 import { Validate } from '../validate/Validate'
 import {
   deleteSurroundElementList,
@@ -238,6 +240,7 @@ export class Draw {
   private whiteSpaceParticle: WhiteSpaceParticle
   private control: Control
   private cascadeManager: CascadeManager
+  private conditionManager: ConditionManager
   private validate: Validate
   private pageBorder: PageBorder
   private workerManager: WorkerManager
@@ -343,6 +346,7 @@ export class Draw {
     this.whiteSpaceParticle = new WhiteSpaceParticle(this)
     this.control = new Control(this)
     this.cascadeManager = new CascadeManager(this)
+    this.conditionManager = new ConditionManager(this)
     this.validate = new Validate(this)
     this.pageBorder = new PageBorder(this)
     this.graffiti = new Graffiti(this, data.graffiti)
@@ -1347,6 +1351,54 @@ export class Draw {
     return this.cascadeManager
   }
 
+  public getConditionManager(): ConditionManager {
+    return this.conditionManager
+  }
+
+  /** 构建 td -> 所属表格元素的映射（单次渲染内按需构建一次） */
+  private conditionTdTableMap: WeakMap<ITd, IElement> | null = null
+  // 单次渲染内每个条件块只绘制一个文字角标
+  private conditionBadgeDrawn: Set<number> = new Set()
+
+  private buildConditionTdTableMap(): WeakMap<ITd, IElement> {
+    if (this.conditionTdTableMap) return this.conditionTdTableMap
+    const map = new WeakMap<ITd, IElement>()
+    const walk = (elementList: IElement[]) => {
+      for (const element of elementList) {
+        if (element.trList) {
+          for (const tr of element.trList) {
+            for (const td of tr.tdList) {
+              map.set(td, element)
+              walk(td.value)
+            }
+          }
+        }
+      }
+    }
+    walk(this.getHeaderElementList())
+    walk(this.getOriginalMainElementList())
+    walk(this.getFooterElementList())
+    this.conditionTdTableMap = map
+    return map
+  }
+
+  private getConditionTableByTd(td: ITd): IElement | undefined {
+    return this.buildConditionTdTableMap().get(td)
+  }
+
+  /** 载入条件块并求值；初始化与切换文档时调用 */
+  public setConditions(conditions?: IEditorResult['conditions']): void {
+    this.conditionManager.setConditions(conditions)
+    this.render()
+  }
+
+  /** 条件值写入后显式提交：一次求值 + 一次重绘 */
+  public applyConditions(): boolean {
+    const changed = this.conditionManager.apply()
+    if (changed) this.render()
+    return changed
+  }
+
   public getValidate(): Validate {
     return this.validate
   }
@@ -1737,7 +1789,8 @@ export class Draw {
     return {
       version,
       data,
-      options: deepClone(this.options)
+      options: deepClone(this.options),
+      conditions: this.conditionManager.getConditions()
     }
   }
 
@@ -2083,6 +2136,7 @@ export class Draw {
       if (
         (element.hide ||
           element.control?.hide ||
+          this.conditionManager.isElementHidden(element) ||
           (element.area?.hide && !this.isAreaHideDisabled()) ||
           this.traceParticle.isTraceHidden(element)) &&
         !this.isDesignMode()
@@ -2290,6 +2344,7 @@ export class Draw {
             // 需求 8.3（非编辑模式联动显隐）与 8.2（表单模式空子表不显示）
             const hidden =
               (showMap ? showMap.get(td.id!) === false : false) ||
+              this.conditionManager.isTdHidden(element, td) ||
               (td.hasChild === true &&
                 !isEditMode &&
                 (!td.childData || td.childData.length === 0))
@@ -2436,10 +2491,24 @@ export class Draw {
             })
           }
         }
-        // 需求 8.3.2：整行单元格（联动隐藏或空子表）均隐藏时，折叠该行（不渲染该行内容）
+        // 单元格隐藏语义：
+        // - 单个单元格隐藏时，仅隐藏内容，宽度/边框占位保留（elementList 已替换为 ZERO）
+        // - 整行「已隐藏 + 无内容」的单元格占满该行时，折叠整行
+        // - 无受控隐藏的空白行保持原行为，不参与折叠
         if (hiddenMap.size) {
+          const isEmptyTd = (td: ITd): boolean => {
+            if (td.hasChild) return !td.childData?.length
+            return !td.value?.some(
+              element => element.value !== ZERO && element.value !== ''
+            )
+          }
           for (const tr of trList) {
-            const allHidden = tr.tdList.every(td => hiddenMap.get(td.id!))
+            const anyHidden = tr.tdList.some(td => hiddenMap.get(td.id!))
+            const allHidden =
+              anyHidden &&
+              tr.tdList.every(
+                td => hiddenMap.get(td.id!) || isEmptyTd(td)
+              )
             if (allHidden) {
               tr.height = 0
               tr.tdList.forEach(td => {
@@ -2864,6 +2933,7 @@ export class Draw {
               el =>
                 el.hide ||
                 el.control?.hide ||
+                this.conditionManager.isElementHidden(el) ||
                 (el.area?.hide && !this.isAreaHideDisabled()) ||
                 this.traceParticle.isTraceHidden(el)
             )
@@ -3233,10 +3303,65 @@ export class Draw {
           }
         } = curRow.fragmentPosition || positionList[curRow.startIndex + j]
         const preElement = curRow.elementList[j - 1]
+        // 条件块样式 overlay：编辑态使用随机色，报告态使用脚本返回值；
+        // 两条通道互不读取，且只在此处绘制，不写回 element/td 样式字段。
+        const conditionIndex =
+          this.conditionManager.findBlockIndexByElement(element)
+        if (
+          conditionIndex >= 0 &&
+          !this.conditionManager.isElementHidden(element) &&
+          !element.hide &&
+          !element.control?.hide
+        ) {
+          const isEdit = this.getMode() === EditorMode.EDIT
+          const background = isEdit
+            ? this.conditionManager.getEditStyle(conditionIndex)
+                ?.backgroundColor
+            : this.conditionManager.getReportStyle(conditionIndex).background
+          const conditionMetrics =
+            positionList[curRow.startIndex + j]?.metrics || element.metrics
+          if (background && conditionMetrics) {
+            ctx.fillStyle = background
+            ctx.fillRect(
+              x,
+              y + offsetY - conditionMetrics.boundingBoxAscent,
+              conditionMetrics.width,
+              conditionMetrics.height
+            )
+            if (isEdit && !this.conditionBadgeDrawn.has(conditionIndex)) {
+              this.conditionBadgeDrawn.add(conditionIndex)
+              ctx.fillStyle = '#666666'
+              ctx.font = '10px sans-serif'
+              ctx.fillText(
+                String(conditionIndex + 1),
+                x,
+                y + offsetY - conditionMetrics.boundingBoxAscent + 10
+              )
+            }
+          }
+        }
+        // 报告态文字样式：临时覆盖元素样式用于本次绘制，完成后恢复，不写回数据
+        const reportStyles =
+          conditionIndex >= 0 && this.getMode() !== EditorMode.EDIT
+            ? this.conditionManager.getReportStyle(conditionIndex).styles
+            : undefined
+        const styleBackup: Record<string, unknown> = {}
+        if (reportStyles) {
+          const elementRecord = element as unknown as Record<string, unknown>
+          const styleRecord = reportStyles as unknown as Record<string, unknown>
+          for (const key of CONDITION_STYLE_KEYS) {
+            if (key === 'backgroundColor') continue
+            const value = styleRecord[key]
+            if (value === undefined) continue
+            styleBackup[key] = elementRecord[key]
+            elementRecord[key] = value
+          }
+        }
         // 元素绘制
         if (
           (element.hide ||
             element.control?.hide ||
+            this.conditionManager.isElementHidden(element) ||
             (element.area?.hide && !this.isAreaHideDisabled()) ||
             this.traceParticle.isTraceHidden(element)) &&
           !this.isDesignMode()
@@ -3535,6 +3660,12 @@ export class Draw {
             curRow.height - (curRow.spacingAfter || 0)
           )
         }
+        if (Object.keys(styleBackup).length) {
+          const elementRecord = element as unknown as Record<string, unknown>
+          for (const [key, value] of Object.entries(styleBackup)) {
+            elementRecord[key] = value
+          }
+        }
         index++
         // 绘制表格内元素
         if (
@@ -3706,6 +3837,23 @@ export class Draw {
     const isContinuityMode = pageMode === PageMode.CONTINUITY
     const { innerWidth } = this.getPageSize(pageNo)
     const ctx = this.ctxList[pageNo]
+    // 注入条件块表格单元格 overlay（编辑态随机色 / 报告态脚本背景）
+    this.tableParticle.setConditionOverlay({
+      mode: this.mode,
+      getBackground: td => {
+        const table = this.getConditionTableByTd(td)
+        if (!table) return undefined
+        return this.getMode() === EditorMode.EDIT
+          ? this.conditionManager.getTdEditBackground(table, td)
+          : this.conditionManager.getReportStyle(
+              this.conditionManager.findBlockIndexByTd(table, td)
+            ).background
+      },
+      getBadge: td => {
+        const table = this.getConditionTableByTd(td)
+        return table ? this.conditionManager.getTdBadge(table, td) : undefined
+      }
+    })
     // 判断当前激活区域-非正文区域时元素透明度降低
     ctx.globalAlpha = !this.zone.isMainActive() ? inactiveAlpha : 1
     this._clearPage(pageNo)
@@ -3850,6 +3998,9 @@ export class Draw {
 
   public render(payload?: IDrawOption) {
     this.renderCount++
+    // 文档结构可能变化，重建条件单元格映射与角标去重集合
+    this.conditionTdTableMap = null
+    this.conditionBadgeDrawn.clear()
     // 同步已存在 canvas 元素的 CSS 背景色，使其在页面间隙/边缘处
     // 与 options.background.color 保持一致（运行时切换 background 也生效）
     const cssBgColor = this.options.background.color

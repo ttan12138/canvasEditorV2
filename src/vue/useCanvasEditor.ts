@@ -11,6 +11,7 @@ import {
 import Editor from '../editor'
 import docxPlugin from '../plugins/docx/docx.js'
 import type { IEditorData, IEditorOption, IElement } from '../editor'
+import type { IConditionBlock } from '../editor/interface/Condition'
 import type { IUpdateOption } from '../editor/interface/Editor'
 import type { IRangeStyle } from '../editor/interface/Listener'
 import { EDITOR_EVENTS, type PageInfo } from './types'
@@ -28,6 +29,8 @@ export interface UseCanvasEditorOption {
   data: () => IEditorData | IElement[]
   /** 编辑器配置 */
   options: () => IEditorOption
+  /** 与 options 平级的条件逻辑块 */
+  conditions?: () => IConditionBlock[] | undefined
   /** 外部 data 变化时是否自动回写编辑器（默认关闭，避免双向回环） */
   syncData: () => boolean
   /** 事件转发回调 */
@@ -35,7 +38,7 @@ export interface UseCanvasEditorOption {
 }
 
 export function useCanvasEditor(option: UseCanvasEditorOption) {
-  const { container, data, options, syncData, emit } = option
+  const { container, data, options, conditions, syncData, emit } = option
 
   const editor: ShallowRef<Editor | null> = shallowRef(null)
   const rangeStyle = ref<IRangeStyle | null>(null)
@@ -95,6 +98,14 @@ export function useCanvasEditor(option: UseCanvasEditorOption) {
     })
   }
 
+  const setConditions = (payload?: IConditionBlock[]) => {
+    editor.value?.command.setConditions(payload)
+  }
+
+  const applyConditions = (): boolean => {
+    return editor.value?.command.applyConditions() ?? false
+  }
+
   const updateOptions = (payload: IEditorOption) => {
     editor.value?.command.executeUpdateOptions(<IUpdateOption>payload)
   }
@@ -137,6 +148,7 @@ export function useCanvasEditor(option: UseCanvasEditorOption) {
     const instance = new Editor(container.value, data(), options())
     // 注册 docx 导入/导出插件，挂载 command.executeImportDocx / executeExportDocx
     instance.use(docxPlugin)
+    if (conditions) instance.command.setConditions(conditions())
     editor.value = instance
     const eventBus = getEventBus(instance)
     EDITOR_EVENTS.forEach(name => {
@@ -189,6 +201,14 @@ export function useCanvasEditor(option: UseCanvasEditorOption) {
     { deep: true }
   )
 
+  watch(
+    () => conditions?.(),
+    value => {
+      if (editor.value) setConditions(value)
+    },
+    { deep: true }
+  )
+
   return {
     editor,
     rangeStyle,
@@ -196,6 +216,8 @@ export function useCanvasEditor(option: UseCanvasEditorOption) {
     isReady,
     onReady,
     setValue,
+    setConditions,
+    applyConditions,
     updateOptions,
     executeScrollToPlaceholder,
     executeClearHistory,

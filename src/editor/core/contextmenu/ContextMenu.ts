@@ -16,6 +16,7 @@ import { I18n } from '../i18n/I18n'
 import { Position } from '../position/Position'
 import { RangeManager } from '../range/RangeManager'
 import { controlMenus } from './menus/controlMenus'
+import { conditionMenus } from './menus/conditionMenus'
 import { globalMenus } from './menus/globalMenus'
 import { hyperlinkMenus } from './menus/hyperlinkMenus'
 import { imageMenus } from './menus/imageMenus'
@@ -56,6 +57,7 @@ export class ContextMenu {
       ...tableMenus,
       ...imageMenus,
       ...controlMenus,
+      ...conditionMenus,
       ...hyperlinkMenus
     ]
     this.contextMenuContainerList = []
@@ -369,7 +371,21 @@ export class ContextMenu {
   }
 
   public registerContextMenuList(payload: IRegisterContextMenu[]) {
-    this.contextMenuList.push(...payload)
+    // 外部组件（如 CellConfigDialog）可能在编辑器存活期间重复挂载并注册同一
+    // 菜单项，按 key / name 去重，避免右键列表出现多个相同入口。
+    for (const menu of payload) {
+      const identity = menu.key || menu.name
+      if (identity) {
+        const index = this.contextMenuList.findIndex(
+          item => (item.key || item.name) === identity
+        )
+        if (index >= 0) {
+          this.contextMenuList[index] = menu
+          continue
+        }
+      }
+      this.contextMenuList.push(menu)
+    }
   }
 
   public dispose() {

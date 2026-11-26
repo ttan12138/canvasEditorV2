@@ -6,6 +6,7 @@ import {
   WordBreak
 } from '../dataset/enum/Editor'
 import { IColumnOption } from './Column'
+import type { IConditionBlock } from './Condition'
 import { IBackgroundOption } from './Background'
 import { ICheckboxOption } from './Checkbox'
 import { IRadioOption } from './Radio'
@@ -182,6 +183,8 @@ export interface IEditorResult {
   version: string
   data: IEditorData
   options: IEditorOption
+  /** 与 options 平级的条件逻辑块；任何模式下 getValue 均返回该字段（缺省 []） */
+  conditions?: IConditionBlock[]
 }
 
 export interface IEditorHTML {

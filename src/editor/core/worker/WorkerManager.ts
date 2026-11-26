@@ -79,7 +79,8 @@ export class WorkerManager {
         resolve({
           version,
           data: evt.data,
-          options: deepClone(this.draw.getOptions())
+          options: deepClone(this.draw.getOptions()),
+          conditions: this.draw.getConditionManager().getConditions()
         })
       }
 

@@ -142,6 +142,18 @@ export class Command {
   public getOptions: CommandAdapt['getOptions']
   public getValue: CommandAdapt['getValue']
   public getValueAsync: CommandAdapt['getValueAsync']
+  public setConditions: CommandAdapt['setConditions']
+  public getConditions: CommandAdapt['getConditions']
+  public setConditionValue: CommandAdapt['setConditionValue']
+  public applyConditions: CommandAdapt['applyConditions']
+  public addConditionBlock: CommandAdapt['addConditionBlock']
+  public updateConditionBlock: CommandAdapt['updateConditionBlock']
+  public removeConditionBlock: CommandAdapt['removeConditionBlock']
+  public generateConditionGroupId: CommandAdapt['generateConditionGroupId']
+  public getConditionController: CommandAdapt['getConditionController']
+  public markConditionElements: CommandAdapt['markConditionElements']
+  public markConditionSelection: CommandAdapt['markConditionSelection']
+  public unmarkConditionGroup: CommandAdapt['unmarkConditionGroup']
   public getAreaValue: CommandAdapt['getAreaValue']
   public getHTML: CommandAdapt['getHTML']
   public getText: CommandAdapt['getText']
@@ -613,6 +625,18 @@ export class Command {
     this.getOptions = adapt.getOptions.bind(adapt)
     this.getValue = adapt.getValue.bind(adapt)
     this.getValueAsync = adapt.getValueAsync.bind(adapt)
+    this.setConditions = adapt.setConditions.bind(adapt)
+    this.getConditions = adapt.getConditions.bind(adapt)
+    this.setConditionValue = adapt.setConditionValue.bind(adapt)
+    this.applyConditions = adapt.applyConditions.bind(adapt)
+    this.addConditionBlock = adapt.addConditionBlock.bind(adapt)
+    this.updateConditionBlock = adapt.updateConditionBlock.bind(adapt)
+    this.removeConditionBlock = adapt.removeConditionBlock.bind(adapt)
+    this.generateConditionGroupId = adapt.generateConditionGroupId.bind(adapt)
+    this.getConditionController = adapt.getConditionController.bind(adapt)
+    this.markConditionElements = adapt.markConditionElements.bind(adapt)
+    this.markConditionSelection = adapt.markConditionSelection.bind(adapt)
+    this.unmarkConditionGroup = adapt.unmarkConditionGroup.bind(adapt)
     this.getHTML = adapt.getHTML.bind(adapt)
     this.getText = adapt.getText.bind(adapt)
     this.getSpellcheckWordList = adapt.getSpellcheckWordList.bind(adapt)

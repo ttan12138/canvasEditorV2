@@ -8,6 +8,7 @@ import type {
 } from '../editor'
 import { EditorMode } from '../editor'
 import type { IPositionContext } from '../editor/interface/Position'
+import type { IConditionBlock } from '../editor/interface/Condition'
 import { EDITOR_CONTEXT_KEY, type EditorContext, type ICellConfigApi } from './context'
 import EditorDebug from './EditorDebug.vue'
 import EditorToolbar from './EditorToolbar.vue'
@@ -45,6 +46,8 @@ const props = withDefaults(
     data: IEditorData | IElement[]
     /** 编辑器配置 */
     options?: IEditorOption
+    /** 与 options 平级的条件逻辑块 */
+    conditions?: IConditionBlock[]
     /** 外部 data 变化时自动回写编辑器（默认关闭，避免双向回环） */
     syncData?: boolean
     /** 初始化完成后自动聚焦 */
@@ -65,11 +68,12 @@ const emit = defineEmits<EditorEmits>()
 
 const containerRef = ref<HTMLDivElement | null>(null)
 
-const { editor, rangeStyle, pageInfo, isReady, onReady, setValue, destroy } =
+const { editor, rangeStyle, pageInfo, isReady, onReady, setValue, setConditions, applyConditions, destroy } =
   useCanvasEditor({
     container: containerRef,
     data: () => props.data,
     options: () => props.options,
+    conditions: () => props.conditions,
     syncData: () => props.syncData,
     emit: emit as unknown as (event: string, ...args: unknown[]) => void
   })
@@ -136,6 +140,8 @@ defineExpose({
   getCommand: () => command.value,
   getValue: () => editor.value?.command.getValue() ?? null,
   setValue: (payload: Partial<IEditorData>) => setValue(payload),
+  setConditions: (payload?: IConditionBlock[]) => setConditions(payload),
+  applyConditions: () => applyConditions(),
   focus: () => editor.value?.command.executeFocus(),
   /** 切换编辑器模式：编辑 / 表单 / 只读 */
   setMode: (mode: EditorMode) => editor.value?.command.executeMode(mode),

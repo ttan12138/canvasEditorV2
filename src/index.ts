@@ -26,6 +26,10 @@ export {
   setControlsEditableByPlaceholders,
   setImageControlConfigForAll,
   setImageControlConfigByPlaceholder,
+  setConditions,
+  getConditions,
+  applyConditions,
+  setConditionValueByKey,
   EDITOR_EVENTS
 } from './vue'
 export type {

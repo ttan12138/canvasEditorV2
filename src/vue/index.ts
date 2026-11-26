@@ -35,7 +35,11 @@ export {
   setControlsEditableByPlaceholders,
   setAllImageControlsEditable,
   setImageControlConfigForAll,
-  setImageControlConfigByPlaceholder
+  setImageControlConfigByPlaceholder,
+  setConditions,
+  getConditions,
+  applyConditions,
+  setConditionValueByKey
 } from './control'
 export type {
   IPlaceholderTextControl,
@@ -48,6 +52,14 @@ export type {
   ITableCellInfo,
   IImageControlConfig
 } from './control'
+export type {
+  IConditionBlock,
+  IConditionRule,
+  IConditionValue,
+  IConditionController,
+  IConditionStyle,
+  IConditionResult
+} from '../editor/interface/Condition'
 export type { IAnnotationStyle } from '../editor/interface/Editor'
 
 export const CanvasEditorPlugin: Plugin = {

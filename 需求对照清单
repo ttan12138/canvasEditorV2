@@ -237,6 +237,62 @@ setChildTable的data 还支持object Array 为objectArray时，每一条Object�
 21. 增加一个聚焦功能  滚动到该占位符所在行 入参为占位符
 
 
+22.对于上述 认可 ，请根据下述设计 探讨可行性
+这种特殊的逻辑 应该与options平级有一个结构 逻辑数据conditions（数据块数组）[]
+
+每个数据块：{
+values:[{key1,value1}],// 变量数据集合
+condition: {
+  mode:expression / function,
+  condition:condition1，// 这个字符串可能为数据源key和各种js运算符组成的表达式，表达式的值true、false等价于{show: true/false} ；也可能是函数 function(values){return {show:true,styles}}     最终值为eval(`(${condition1})(values)`)得到的对象
+},
+controller:[{controlId、plachor、文字、range}]
+options:{
+    style:{ }(受控内容，编辑模式下的样式，背景色、文字颜色等)内部样式，随机生成背景色
+}
+}
+
+
+设置部分，仅编辑模式下：
+应该支持选中某些内容，所选内容就是controller，被选中部分支持右键菜单- 添加受控逻辑：
+展示弹窗：
+第一部分：数据源设置 多个数据的key填写
+第二部分： 表达式（函数）字符串（js编辑器），支持表达式、函数两种设置方式
+第三部分：确认按钮、取消按钮
+
+
+对于已设置的部分，支持右击 任意已有的受控逻辑的区域 显示 右键菜单-移除受控逻辑（即移除conditions中对应的condition），右键菜单-修改受控逻辑（即编辑当前conditions中对应的condition），
+如果选中内容即存在受控内容也有非受控内容时，右键菜单，不显示受控逻辑相关菜单
+
+
+
+内部逻辑：
+1. 编辑模式下，设置的不同的数据源的块的背景，点击确认按钮后， 应该生成一个随机背景色记录到上述数据结构的options.style，并更新这些元素的背景色，但是请注意这种样式只读和表单都不要展示;设置的其余数据一并组成一个condition存入到conditions，数据源此时的所有值都为null
+2. 表单模式、只读模式的初始化时，与options平级的逻辑数据，随options的初始化路径一同初始化，如果初始化没有这个字段使用[]
+3. 任何模式下获取json返回这个逻辑数据conditions[]
+3.  表单模式、只读模式的设置阶段，调阅setControlValueByPlaceholder的时候应该按照name(对应values的key)和值，设置到上述的逻辑数据块中，按照对应的condition执行返回的结果{}来更新实际渲染，show:为显示和不显示，background控制背景色 等等
+4. 如果表单模式、只读模式初始化时 已经conditions中的数据源有真实数据的话，也应该根据对应执行返回的结果{}来更新实际渲染,但是不要频繁触发渲染；编辑模式初始化的时候，应该仅conditions的数据初始化，仅options.style进行渲染展示；
+5. 任意能确定某一块内容的标识,持久化引用只用 groupIds / conceptId / externalId / extension（单元格用 td.conceptId + 表格 conceptId），controlId、range 作为运行时快速命中缓存。编辑模式选中内容时顺手给元素打上稳定 groupIds（或 td extension 标记），controller 存这个标记即可。这样“右击任意已有受控区域”也能稳定反查到 block。
+6. eval() 外要有try{}catch(e){ 异常分支应该{show: true} }，函数字符串作为当前库的执行机制
+7. 只写入 conditions[].values 中已声明的 key，未声明的仍走原逻辑;若一个 key 同时是控件占位符和条件 key，是“两边都写”;
+8. 样式双通道必须隔离编辑态背景只读和表单都不要展示
+应分成两条完全独立的通道：
+编辑态：conditions[i].options.style（随机色）只作为绘制 overlay，按 block 命中给元素/单元格画底色和角标；不写 element.highlight / td.backgroundColor，form/readonly 永不读取。
+报告态：condition 执行返回的 {show, background, styles} 作为运行时 overlay，在 form/readonly 应用；样式键需白名单化（canvas 可绘制的键），拒绝任意键写入。
+
+9.对于condition的controller的元素找不到的情况，就跳过这个元素
+这是实际项目路径 D:\dataup\gitsvn\cvnet\src\views\IntraMonitoring\block\report.vue
+
+
+
+
+
+
+
+
+
+
+
 
 
 

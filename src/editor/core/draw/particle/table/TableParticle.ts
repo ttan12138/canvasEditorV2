@@ -1,5 +1,6 @@
 import { ElementType, IElement, TableBorder } from '../../../..'
 import { TdBorder, TdSlash } from '../../../../dataset/enum/table/Table'
+import { EditorMode } from '../../../../dataset/enum/Editor'
 import { DeepRequired } from '../../../../interface/Common'
 import { IEditorOption } from '../../../../interface/Editor'
 import { ITableRowFragment } from '../../../../interface/Element'
@@ -31,10 +32,18 @@ interface IFragmentDrawTd {
   isCarried: boolean
 }
 
+interface IConditionTableOverlay {
+  mode: EditorMode
+  getBackground: (td: ITd) => string | undefined
+  getBadge: (td: ITd) => number | undefined
+}
+
 export class TableParticle {
   private draw: Draw
   private range: RangeManager
   private options: DeepRequired<IEditorOption>
+  /** 条件块单元格 overlay，由 Draw 在渲染前注入 */
+  private conditionOverlay: IConditionTableOverlay | null = null
   // 片段内容高度缓存（片段对象随每次渲染重建，无过期风险）
   private fragmentContentHeightCache: WeakMap<object, number>
   // 单元格内容行高前缀和缓存（文档单位、归一化，按 rowList 数组身份）
@@ -840,6 +849,10 @@ export class TableParticle {
     ctx.restore()
   }
 
+  public setConditionOverlay(overlay: IConditionTableOverlay | null): void {
+    this.conditionOverlay = overlay
+  }
+
   public render(
     ctx: CanvasRenderingContext2D,
     element: IElement,
@@ -850,6 +863,36 @@ export class TableParticle {
     // 片段单元格枚举一次，供背景与边框复用
     const drawTdList = this._getDrawTdList(element, fragment)
     this._drawBackgroundColor(ctx, startX, startY, drawTdList)
+    // 条件块单元格背景：编辑态使用随机色，报告态使用脚本返回值；
+    // 仅作为 overlay 绘制，不写 td.backgroundColor。
+    if (this.conditionOverlay) {
+      const { mode, getBackground, getBadge } = this.conditionOverlay
+      ctx.save()
+      for (const { td, offsetY, height } of drawTdList) {
+        const background = getBackground(td)
+        if (!background) continue
+        ctx.fillStyle = background
+        ctx.fillRect(
+          Math.round(td.x! * this.options.scale + startX),
+          Math.round(td.y! * this.options.scale + startY + offsetY),
+          Math.round(td.width! * this.options.scale),
+          height
+        )
+        if (mode === EditorMode.EDIT) {
+          const badge = getBadge(td)
+          if (badge !== undefined) {
+            ctx.fillStyle = '#666666'
+            ctx.font = '10px sans-serif'
+            ctx.fillText(
+              String(badge),
+              td.x! * this.options.scale + startX + 2,
+              td.y! * this.options.scale + startY + offsetY + 11
+            )
+          }
+        }
+      }
+      ctx.restore()
+    }
     this._drawBorder(ctx, element, startX, startY, drawTdList, fragment)
   }
 }
