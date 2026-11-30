@@ -2711,25 +2711,22 @@ export class CommandAdapt {
     data: unknown[][] | Record<string, unknown>[]
   }): void {
     const { name, data } = payload
-    const mode = this.draw.getMode()
-    // 需求 8.5 / 8.1.3 / 8.4.2：仅表单、只读模式承载并写入子表数据；
-    // 编辑模式 hasChild 单元格仅渲染占位符，不写入数据（编辑模式始终显示占位符）。
-    if (mode !== EditorMode.FORM && mode !== EditorMode.READONLY) return
+    // 需求 8.5：数据恒写入 td.childData，不依赖当前模式。
+    // 编辑模式仍只渲染表头占位符（由 Draw.computeRowList 按 isEditMode 控制），
+    // 但数据必须保留下来，否则切换表单/打印预览时子表会因空数据被隐藏。
     const zones: IElement[][] = [
       this.draw.getHeaderElementList(),
       this.draw.getOriginalMainElementList(),
       this.draw.getFooterElementList()
     ]
-    let applied = false
     for (const zone of zones) {
       const td = this._findTdByName(zone, name)
       if (td) {
         this._applyChildTable(td, data)
-        applied = true
+        this.draw.render()
         break
       }
     }
-    if (applied) this.draw.render()
   }
 
   private _findTdByName(elementList: IElement[], name: string): ITd | null {
@@ -2772,8 +2769,7 @@ export class CommandAdapt {
    */
   private _rebuildTdValue(td: ITd): void {
     if (!td.hasChild) return
-    const mode = this.draw.getMode()
-    if (mode === EditorMode.EDIT) return
+    if (this.draw.getMode() === EditorMode.EDIT) return
     const structure = td.childTables
     if (structure?.header?.length) {
       const data = td.childData ?? []

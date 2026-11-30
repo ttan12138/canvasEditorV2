@@ -133,6 +133,9 @@ export const TABLE_TD_ZIP_ATTR: Array<keyof ITd> = [
   'show',
   'hasChild',
   'childTables',
+  // 需求 8.5：子表数据必须随文档导出，否则重新加载后 hasChild 单元格
+  // 因 childData 为空被隐藏，表现为「这一行被删掉」
+  'childData',
   'name'
 ]
 
