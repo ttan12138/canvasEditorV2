@@ -48,12 +48,14 @@ import {
 import {
   formatElementContext,
   formatElementList,
+  getControlPlaceholderStyle,
   getNonHideElementIndex,
   isElementTraceDeleted,
   getOutermostOwner,
   pickElementAttr,
   scanToOwner,
-  zipElementList
+  zipElementList,
+  IControlPlaceholderStyle
 } from '../../../utils/element'
 import { EventBus } from '../../event/eventbus/EventBus'
 import { Listener } from '../../listener/Listener'
@@ -1138,6 +1140,32 @@ export class Control {
     return count
   }
 
+  /**
+   * 获取控件占位符文字的专属字体/字号：控件上显式设置优先，
+   * 其次是当前文档中完全一致的占位符文字样式。
+   */
+  public getPlaceholderStyleById(
+    id: string,
+    elementList?: IElement[]
+  ): IControlPlaceholderStyle | null {
+    const hasStyle = (style: IControlPlaceholderStyle | null) =>
+      style?.font !== undefined || style?.size !== undefined
+    if (elementList) {
+      const localStyle = getControlPlaceholderStyle(elementList, id)
+      if (hasStyle(localStyle)) return localStyle
+    }
+    const data = [
+      this.draw.getHeaderElementList(),
+      this.draw.getOriginalMainElementList(),
+      this.draw.getFooterElementList()
+    ]
+    for (const list of data) {
+      const style = getControlPlaceholderStyle(list, id)
+      if (hasStyle(style)) return style
+    }
+    return null
+  }
+
   public addPlaceholder(startIndex: number, context: IControlContext = {}) {
     const elementList = context.elementList || this.getElementList()
     const startElement = elementList[startIndex]
@@ -1160,6 +1188,10 @@ export class Control {
     }
     // 优先使用默认控件样式
     const anchorElementStyleAttr = pickObject(startElement, CONTROL_STYLE_ATTR)
+    const placeholderStyle = this.getPlaceholderStyleById(
+      startElement.controlId!,
+      elementList
+    )
     for (let p = 0; p < placeholderStrList.length; p++) {
       const value = placeholderStrList[p]
       const newElement: IElement = {
@@ -1170,8 +1202,8 @@ export class Control {
         control: startElement.control,
         controlComponent: ControlComponent.PLACEHOLDER,
         color: placeholderColor,
-        size: this.options.placeholder.size,
-        font: this.options.placeholder.font
+        size: placeholderStyle?.size ?? this.options.placeholder.size,
+        font: placeholderStyle?.font ?? this.options.placeholder.font
       }
       formatElementContext(elementList, [newElement], startIndex, {
         editorOptions: this.options
@@ -1566,6 +1598,11 @@ export class Control {
           isIgnoreDisabledRule: true,
           isIgnoreDeletedRule: true
         }
+        // 先记录占位符文字的专属样式：设置值后占位符元素可能被移除
+        const placeholderStyle = this.getPlaceholderStyleById(
+          element.controlId!,
+          elementList
+        )
         if (type === ControlType.TEXT) {
           const formatValue = Array.isArray(value)
             ? value
@@ -1640,6 +1677,29 @@ export class Control {
             text.setValue(formatValue, controlContext, controlRule)
           } else {
             text.clearValue(controlContext, controlRule)
+          }
+        }
+        // 占位符文字单独设置的字体/字号优先应用到替换后的值/重新出现的占位符
+        if (placeholderStyle?.font || placeholderStyle?.size) {
+          let styleIndex = controlStart
+          while (
+            styleIndex < elementList.length &&
+            elementList[styleIndex].controlId === element.controlId
+          ) {
+            const valueElement = elementList[styleIndex]
+            if (
+              (valueElement.controlComponent === ControlComponent.VALUE ||
+                valueElement.controlComponent === ControlComponent.PLACEHOLDER) &&
+              !isElementTraceDeleted(valueElement)
+            ) {
+              if (placeholderStyle.font) {
+                valueElement.font = placeholderStyle.font
+              }
+              if (placeholderStyle.size) {
+                valueElement.size = placeholderStyle.size
+              }
+            }
+            styleIndex++
           }
         }
         // 控件值变更事件

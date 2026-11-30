@@ -176,6 +176,7 @@ export class Command {
   public getGroupIds: CommandAdapt['getGroupIds']
   public getGroupRectList: CommandAdapt['getGroupRectList']
   public getControlValue: CommandAdapt['getControlValue']
+  public getControlPlaceholderStyle: CommandAdapt['getControlPlaceholderStyle']
   public getControlList: CommandAdapt['getControlList']
   public setAllControlsEditable: CommandAdapt['setAllControlsEditable']
   public setControlsEditableByPlaceholders: CommandAdapt['setControlsEditableByPlaceholders']
@@ -711,6 +712,7 @@ export class Command {
       adapt.clearValidate.bind(adapt)
     )
     this.getControlValue = adapt.getControlValue.bind(adapt)
+    this.getControlPlaceholderStyle = adapt.getControlPlaceholderStyle.bind(adapt)
     this.getControlList = adapt.getControlList.bind(adapt)
     this.setAllControlsEditable = adapt.setAllControlsEditable.bind(adapt)
     this.setControlsEditableByPlaceholders =

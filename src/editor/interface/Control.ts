@@ -141,9 +141,18 @@ export interface IControlStyle {
   strikeout?: boolean
 }
 
+// 不并入 IControlStyle，避免被 CONTROL_STYLE_ATTR 当作元素默认样式下发
+export interface IControlPlaceholderStyle {
+  /** 占位符文字单独设置的字体（优先于 options.placeholder.font） */
+  placeholderFont?: string
+  /** 占位符文字单独设置的字号（优先于 options.placeholder.size） */
+  placeholderSize?: number
+}
+
 export type IControl = IControlBasic &
   IControlRule &
   Partial<IControlStyle> &
+  Partial<IControlPlaceholderStyle> &
   Partial<IControlSelect> &
   Partial<IControlCheckbox> &
   Partial<IControlRadio> &

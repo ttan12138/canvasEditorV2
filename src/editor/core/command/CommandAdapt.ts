@@ -146,7 +146,8 @@ import {
   isElementTraceDeleted,
   zipElementList,
   getAnchorElement,
-  pickSurroundElementList
+  pickSurroundElementList,
+  getUniformPlaceholderStyle
 } from '../../utils/element'
 import { mergeOption } from '../../utils/option'
 import { print } from '../../utils/print'
@@ -428,6 +429,40 @@ export class CommandAdapt {
     )
   }
 
+  // 选中占位符文字设置字体/字号后，记录到控件配置：
+  // 占位符被值替换或文档重建后仍能作为最高优先级样式生效
+  private syncPlaceholderTextStyle(selection: IElement[]) {
+    const placeholderElements = selection.filter(
+      el =>
+        el.controlComponent === ControlComponent.PLACEHOLDER && !!el.controlId
+    )
+    if (!placeholderElements.length) return
+    const controlIds = new Set(placeholderElements.map(el => el.controlId!))
+    if (controlIds.size !== 1) return
+    const id = placeholderElements[0].controlId!
+    const zones: IElement[][] = [
+      this.draw.getHeaderElementList(),
+      this.draw.getOriginalMainElementList(),
+      this.draw.getFooterElementList()
+    ]
+    let style: ReturnType<typeof getUniformPlaceholderStyle> = null
+    for (const elementList of zones) {
+      style = getUniformPlaceholderStyle(elementList, id)
+      if (style?.font !== undefined || style?.size !== undefined) break
+    }
+    if (!style) return
+    this.draw.getControl().setPropertiesListById([
+      {
+        id,
+        properties: {
+          placeholderFont: style.font,
+          placeholderSize: style.size
+        },
+        isSubmitHistory: false
+      }
+    ])
+  }
+
   public format(options?: IRichtextOption) {
     const { isIgnoreDisabledRule = false } = options || {}
     const isReadonly = this.draw.isReadonly()
@@ -485,6 +520,7 @@ export class CommandAdapt {
       selection.forEach(el => {
         el.font = payload
       })
+      this.syncPlaceholderTextStyle(selection)
       this.draw.render({ isSetCursor: false })
     } else {
       let isSubmitHistory = true
@@ -562,6 +598,7 @@ export class CommandAdapt {
       isExistUpdate = true
     })
     if (isExistUpdate) {
+      this.syncPlaceholderTextStyle(changeElementList)
       this.draw.render(renderOption)
     }
   }
@@ -3134,6 +3171,11 @@ export class CommandAdapt {
     payload: IGetControlValueOption
   ): IGetControlValueResult | null {
     return this.draw.getControl().getValueById(payload)
+  }
+
+  // 读取控件占位符文字专属字体/字号（无统一设置时返回 null）
+  public getControlPlaceholderStyle(payload: { id: string }) {
+    return this.draw.getControl().getPlaceholderStyleById(payload.id)
   }
 
   public setControlValue(payload: ISetControlValueOption) {

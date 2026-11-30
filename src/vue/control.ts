@@ -929,16 +929,19 @@ export function setControlContentByPlaceholder(
   }
   if (!pairs.length) return
 
-  const buildNew = (text: string): IElement[] =>
-    splitText(text).map(ch => ({
+  const buildNew = (id: string, text: string): IElement[] => {
+    // 控件占位符文字的字体/字号是最高优先级，缺省才用 options/annotation
+    const placeholderStyle = command.getControlPlaceholderStyle?.({ id })
+    return splitText(text).map(ch => ({
       value: ch,
       color,
       // 文本背景色由 highlight 承载
       highlight: backgroundColor,
-      font,
-      size,
+      font: placeholderStyle?.font ?? font,
+      size: placeholderStyle?.size ?? size,
       annotation: true
     }))
+  }
 
   // 当前光标是否位于占位符/控件内（用于 mode=2 判断）
   const isCursorInPlaceholder = !!command.getPositionContext().isControl
@@ -949,12 +952,14 @@ export function setControlContentByPlaceholder(
     for (const id of ids) {
       if (mode === 2 && isCursorInPlaceholder) {
         // 基于当前光标追加（光标位于占位符/控件内）
-        command.executeInsertElementList(buildNew(text), { isReplace: false })
+        command.executeInsertElementList(buildNew(id, text), {
+          isReplace: false
+        })
         continue
       }
       if (mode === 0) {
         // 直接替换当前已有内容
-        command.executeSetControlValue({ id, value: buildNew(text) })
+        command.executeSetControlValue({ id, value: buildNew(id, text) })
         continue
       }
       // mode=1，或 mode=2 时光标不在占位符内（回退到 1）：基于已有内容末尾追加
@@ -965,7 +970,7 @@ export function setControlContentByPlaceholder(
       }))
       command.executeSetControlValue({
         id,
-        value: [...existing, ...buildNew(text)]
+        value: [...existing, ...buildNew(id, text)]
       })
     }
   }

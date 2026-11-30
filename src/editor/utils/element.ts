@@ -60,6 +60,103 @@ export function isElementTraceDeleted(element: IElement): boolean {
   return records?.[records.length - 1]?.type === TraceType.DELETED
 }
 
+export interface IControlPlaceholderStyle {
+  font?: string
+  size?: number
+}
+
+// 同一控件的占位符文字只在字体/字号完全一致时才作为最高优先级样式，
+// 有任意一个字符不一致则该项不生效（回退到 options 配置）
+export function getUniformPlaceholderStyle(
+  elementList: IElement[],
+  controlId: string
+): IControlPlaceholderStyle | null {
+  let font: string | undefined
+  let size: number | undefined
+  let hasFont = false
+  let hasSize = false
+  let isFontUniform = true
+  let isSizeUniform = true
+  const collect = (list: IElement[]) => {
+    for (const element of list) {
+      if (element.type === ElementType.TABLE && element.trList) {
+        for (const tr of element.trList) {
+          for (const td of tr.tdList) {
+            collect(td.value)
+          }
+        }
+        continue
+      }
+      if (element.valueList) {
+        collect(element.valueList)
+      }
+      if (
+        element.controlId !== controlId ||
+        element.controlComponent !== ControlComponent.PLACEHOLDER ||
+        isElementTraceDeleted(element)
+      ) {
+        continue
+      }
+      if (!hasFont) {
+        font = element.font
+        hasFont = true
+      } else if (element.font !== font) {
+        isFontUniform = false
+      }
+      if (!hasSize) {
+        size = element.size
+        hasSize = true
+      } else if (element.size !== size) {
+        isSizeUniform = false
+      }
+    }
+  }
+  collect(elementList)
+  if (!hasFont && !hasSize) return null
+  return {
+    font: hasFont && isFontUniform ? font : undefined,
+    size: hasSize && isSizeUniform ? size : undefined
+  }
+}
+
+// 控件上显式记录的占位符样式优先；未设置时退化为从当前占位符元素推导
+export function getControlPlaceholderStyle(
+  elementList: IElement[],
+  controlId: string
+): IControlPlaceholderStyle | null {
+  let configStyle: IControlPlaceholderStyle | null = null
+  const collect = (list: IElement[]) => {
+    for (const element of list) {
+      if (element.type === ElementType.TABLE && element.trList) {
+        for (const tr of element.trList) {
+          for (const td of tr.tdList) {
+            collect(td.value)
+          }
+        }
+        continue
+      }
+      if (element.valueList) {
+        collect(element.valueList)
+      }
+      const control = element.control
+      if (
+        !configStyle &&
+        element.controlId === controlId &&
+        control &&
+        (control.placeholderFont !== undefined ||
+          control.placeholderSize !== undefined)
+      ) {
+        configStyle = {
+          font: control.placeholderFont,
+          size: control.placeholderSize
+        }
+      }
+    }
+  }
+  collect(elementList)
+  return configStyle || getUniformPlaceholderStyle(elementList, controlId)
+}
+
 export function getNonDeletedElementList(elementList: IElement[]): IElement[] {
   const result = deepClone(elementList)
   const filter = (payload: IElement[]): IElement[] =>
@@ -611,11 +708,19 @@ export function formatElementList(
         } else {
           placeholderStrList = splitText(placeholder)
         }
+        // 占位符文字单独设置的字体/字号优先于全局占位符配置
+        const placeholderStyle = getControlPlaceholderStyle(elementList, controlId)
         const thePlaceholderArgs: Omit<IElement, 'value'> = {
           ...controlDefaultStyle,
           color: placeholderColor,
-          size: editorOptions.placeholder.size,
-          font: editorOptions.placeholder.font
+          size:
+            el.control.placeholderSize ??
+            placeholderStyle?.size ??
+            editorOptions.placeholder.size,
+          font:
+            el.control.placeholderFont ??
+            placeholderStyle?.font ??
+            editorOptions.placeholder.font
         }
         for (let p = 0; p < placeholderStrList.length; p++) {
           const value = placeholderStrList[p]
@@ -1269,6 +1374,8 @@ export function refreshPlaceholderElements(
         j++
       }
       const control = el.control
+      // 已设置的占位符文字样式优先于 options 占位符配置
+      const placeholderStyle = getControlPlaceholderStyle(elementList, el.controlId!)
       const charList = splitText(control.placeholder || '')
       // 占位符显示长度上限：
       //  -1/不设为不限制；正值为截断；
@@ -1285,8 +1392,8 @@ export function refreshPlaceholderElements(
       const newRun: IElement[] = displayChars.map(ch => ({
         ...el,
         value: ch === '\n' ? ZERO : ch,
-        size,
-        font,
+        size: control.placeholderSize ?? placeholderStyle?.size ?? size,
+        font: control.placeholderFont ?? placeholderStyle?.font ?? font,
         color: renderColor,
         controlComponent: ControlComponent.PLACEHOLDER,
         controlId: el.controlId,
