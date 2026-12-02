@@ -29,11 +29,9 @@ const getConditionGroupIds = (
     : []
 }
 
-/** 表格内右键：startElement 是顶层表格元素，需按 trIndex/tdIndex 取实际单元格 */
+/** 表格内右键：取 Position 精确解析的受控目标单元格（嵌套表格为最外层子单元格） */
 function getContextTd(context: IContextMenuContext): ITd | undefined {
-  if (!context.isInTable || !context.tableElement) return undefined
-  if (context.trIndex == null || context.tdIndex == null) return undefined
-  return context.tableElement.trList?.[context.trIndex]?.tdList?.[context.tdIndex]
+  return context.conditionTd
 }
 
 function getSelectionElements(context: IContextMenuContext): IElement[] {
@@ -50,12 +48,22 @@ function getSelectionElements(context: IContextMenuContext): IElement[] {
 
 function getMarkState(context: IContextMenuContext) {
   if (context.isInTable) {
-    const groupIds = getConditionGroupIds(getContextTd(context))
+    const td = getContextTd(context)
+    // 表格内右键必须有明确命中的单元格，避免边界/空白区域误显示添加入口
+    if (!td) {
+      return { hasTarget: false, anyMarked: false, allMarked: false }
+    }
+    const groupIds = getConditionGroupIds(td)
     return {
       hasTarget: true,
       anyMarked: groupIds.length > 0,
       allMarked: groupIds.length > 0
     }
+  }
+  // 正文场景必须有选区才能新增/修改/移除受控逻辑；
+  // 否则 getSelectionElements 会把光标所在的单个元素误当作选区目标。
+  if (!context.editorHasSelection) {
+    return { hasTarget: false, anyMarked: false, allMarked: false }
   }
   const elements = getSelectionElements(context)
   const markedCount = elements.filter(
@@ -74,12 +82,23 @@ function findBlockIndex(
 ): number {
   const blocks = command.getConditions()
   const td = getContextTd(context)
+  const table = context.conditionTable
   const groupIds = td
     ? getConditionGroupIds(td)
     : getConditionGroupIds(context.startElement || undefined)
-  const index = blocks.findIndex(block =>
+  let index = blocks.findIndex(block =>
     block.controller.some(item => item.groupId && groupIds.includes(item.groupId))
   )
+  // 单元格标记未落 extension 时，按 (tableConceptId, tdConceptId) 反查
+  if (index < 0 && table?.conceptId && td?.conceptId) {
+    index = blocks.findIndex(block =>
+      block.controller.some(
+        item =>
+          item.tableConceptId === table.conceptId &&
+          item.tdConceptId === td.conceptId
+      )
+    )
+  }
   if (index >= 0) return index
   // 单元格场景：startElement 未必带标记，按元素所在 td 反查
   return getSelectionElements(context).reduce((result, element) => {
@@ -113,12 +132,16 @@ export const conditionMenus: IRegisterContextMenu[] = [
     },
     callback: (command, context) => {
       if (!context) return
+      const cachedTarget =
+        context.conditionTable && context.conditionTd
+          ? { table: context.conditionTable, td: context.conditionTd }
+          : undefined
       openConditionConfigDialog(command, {
         mode: 'add',
         onConfirm: ({ keys, rule }) => {
           const groupId = command.generateConditionGroupId()
-          const controller = command.getConditionController(groupId)
-          command.markConditionSelection(groupId)
+          const controller = command.getConditionController(groupId, cachedTarget)
+          command.markConditionSelection(groupId, cachedTarget)
           command.addConditionBlock([controller], keys, rule, randomStyle())
           command.applyConditions()
         }

@@ -3,6 +3,7 @@ import { ZERO } from '../../dataset/constant/Common'
 import { TEXTLIKE_ELEMENT_TYPE } from '../../dataset/constant/Element'
 import { ControlComponent } from '../../dataset/enum/Control'
 import { EditorContext } from '../../dataset/enum/Editor'
+import { TdBorder, TdSlash } from '../../dataset/enum/table/Table'
 import { IControlContext } from '../../interface/Control'
 import { IEditorOption } from '../../interface/Editor'
 import { IElement } from '../../interface/Element'
@@ -491,6 +492,47 @@ export class RangeManager {
     })
   }
 
+  /** 当前光标/选区的表格状态；失焦恢复样式时需保留，避免工具栏误判为表格外 */
+  private getTableRangeStyle(): Pick<
+    IRangeStyle,
+    'isTable' | 'tdBorderTypes' | 'tdSlashTypes'
+  > {
+    const isTable = !!this.position.getPositionContext().isTable
+    let tdBorderTypes: TdBorder[] | null = null
+    let tdSlashTypes: TdSlash[] | null = null
+    if (isTable) {
+      const rowCol = this.draw.getTableParticle().getRangeRowCol()
+      if (rowCol) {
+        const tdList = rowCol.flat()
+        const positionContext = this.position.getPositionContext()
+        const originalElementList = this.draw.getOriginalElementList()
+        const element =
+          this.position.getTableElementByContext(
+            originalElementList,
+            positionContext
+          ) || originalElementList[positionContext.index!]
+        const borderTypeList = element
+          ? tdList.map(td =>
+              this.draw
+                .getTableOperate()
+                .getEffectiveTdBorderTypes(td, element)
+            )
+          : []
+        tdBorderTypes = element
+          ? Object.values(TdBorder).filter(type =>
+              borderTypeList.every(list => list.includes(type))
+            )
+          : Object.values(TdBorder).filter(type =>
+              tdList.every(td => td.borderTypes?.includes(type))
+            )
+        tdSlashTypes = Object.values(TdSlash).filter(type =>
+          tdList.every(td => td.slashTypes?.includes(type))
+        )
+      }
+    }
+    return { isTable, tdBorderTypes, tdSlashTypes }
+  }
+
   public setRangeStyle() {
     const rangeStyleChangeListener = this.listener.rangeStyleChange
     const isSubscribeRangeStyleChange =
@@ -499,11 +541,11 @@ export class RangeManager {
     // 结束光标位置
     const { startIndex, endIndex, isCrossRowCol } = this.range
     if (!~startIndex && !~endIndex) return
+    const positionContext = this.position.getPositionContext()
     let curElement: IElement | null
     if (isCrossRowCol) {
       // 单元格选择以当前表格定位
       const originalElementList = this.draw.getOriginalElementList()
-      const positionContext = this.position.getPositionContext()
       curElement = originalElementList[positionContext.index!]
     } else {
       const index = ~endIndex ? endIndex : 0
@@ -542,6 +584,8 @@ export class RangeManager {
     const redo = this.historyManager.isCanRedo()
     // 组信息
     const groupIds = curElement.groupIds || null
+    // 表格单元格边框/斜线状态：仅当所有选中单元格都具备时才视为选中
+    const { isTable, tdBorderTypes, tdSlashTypes } = this.getTableRangeStyle()
     // 扩展字段
     const extension = curElement.extension ?? null
     const rangeStyle: IRangeStyle = {
@@ -567,6 +611,9 @@ export class RangeManager {
       listStyle,
       groupIds,
       textDecoration,
+      isTable,
+      tdBorderTypes,
+      tdSlashTypes,
       extension
     }
     if (rangeStyleChangeListener) {
@@ -611,6 +658,7 @@ export class RangeManager {
       listStyle: null,
       groupIds: null,
       textDecoration: null,
+      ...this.getTableRangeStyle(),
       extension: null
     }
     if (rangeStyleChangeListener) {

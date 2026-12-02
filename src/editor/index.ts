@@ -1,6 +1,10 @@
 import './assets/css/index.css'
 import { version } from '../../package.json'
 import { IEditorData, IEditorOption, IEditorResult } from './interface/Editor'
+import type {
+  IDefaultPlaceholderKeyGroup,
+  IDefaultPlaceholderKeyItem
+} from './interface/Editor'
 import { IElement } from './interface/Element'
 import type {
   IConditionBlock,
@@ -261,5 +265,7 @@ export type {
   IRangeStyle,
   RangeRect,
   IBadge,
-  IGetElementListByHTMLOption
+  IGetElementListByHTMLOption,
+  IDefaultPlaceholderKeyGroup,
+  IDefaultPlaceholderKeyItem
 }

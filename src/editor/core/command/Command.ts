@@ -50,6 +50,8 @@ export class Command {
   public executeCancelMergeTableCell: CommandAdapt['cancelMergeTableCell']
   public executeSplitVerticalTableCell: CommandAdapt['splitVerticalTableCell']
   public executeSplitHorizontalTableCell: CommandAdapt['splitHorizontalTableCell']
+  public getCurrentTableCellSize: CommandAdapt['getCurrentTableCellSize']
+  public splitTableCell: CommandAdapt['splitTableCell']
   public executeTableTdVerticalAlign: CommandAdapt['tableTdVerticalAlign']
   public executeTableBorderType: CommandAdapt['tableBorderType']
   public executeTableBorderColor: CommandAdapt['tableBorderColor']
@@ -351,6 +353,14 @@ export class Command {
     this.executeSplitHorizontalTableCell = this.wrap(
       'executeSplitHorizontalTableCell',
       adapt.splitHorizontalTableCell.bind(adapt)
+    )
+    this.getCurrentTableCellSize = this.wrap(
+      'getCurrentTableCellSize',
+      adapt.getCurrentTableCellSize.bind(adapt)
+    )
+    this.splitTableCell = this.wrap(
+      'splitTableCell',
+      adapt.splitTableCell.bind(adapt)
     )
     this.executeTableTdVerticalAlign = this.wrap(
       'executeTableTdVerticalAlign',

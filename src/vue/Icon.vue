@@ -110,10 +110,6 @@ const ICONS: Record<string, { vb: string; body: string }> = {
     body:
       '<path d="M4 5h16v14H4z"/><path d="M4 10h16M4 15h16M10 5v14M15 5v14"/>'
   },
-  'table-quick': {
-    vb: '0 0 24 24',
-    body: '<path d="M4 5h16v14H4z"/><path d="M4 12h16M12 5v14"/>'
-  },
   'zoom-out': {
     vb: '0 0 24 24',
     body:
@@ -147,12 +143,6 @@ const ICONS: Record<string, { vb: string; body: string }> = {
     vb: '0 0 24 24',
     body:
       '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>'
-  },
-  // 护眼模式（眼睛图标）
-  'eye-care': {
-    vb: '0 0 24 24',
-    body:
-      '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>'
   },
   // 聚焦占位符（准星）
   target: {

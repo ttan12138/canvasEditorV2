@@ -778,8 +778,9 @@ export class TableOperate {
     const curTrList = element.trList!
     const curTr = curTrList[trIndex!]!
     const curTd = curTr.tdList[tdIndex!]
-    // 增加列属性
-    element.colgroup!.splice(tdIndex! + 1, 0, {
+    // 增加列属性：使用逻辑列号，避免合并单元格左侧已有跨列时插错位置
+    const insertColIndex = curTd.colIndex ?? tdIndex!
+    element.colgroup!.splice(insertColIndex + 1, 0, {
       width: this.options.table.defaultColMinWidth
     })
     // 同行增加td，非同行增加跨列数
@@ -892,6 +893,369 @@ export class TableOperate {
     this.tableTool.render()
   }
 
+  /**
+   * 将当前单元格原地替换为 rowCount × colCount 的网格。
+   * - 原单元格数据只保留在第一个新单元格；
+   * - 按旧区域行高/列宽与拆分目标数重新规划整表行列边界；
+   * - 其他单元格按新边界覆盖关系调整 rowspan/colspan，不额外插入空白单元格；
+   * - 行列数与原跨度一致时保留旧对齐，否则把原区域总宽高均分。
+   */
+  public splitTableCell(payload: { rowCount: number; colCount: number }) {
+    const positionContext = this.position.getPositionContext()
+    if (!positionContext.isTable) return
+    const range = this.range.getRange()
+    if (range.isCrossRowCol) return
+    const { index, tdIndex, trIndex } = positionContext
+    const originalElementList = this.draw.getOriginalElementList()
+    const element =
+      this.position.getTableElementByContext(originalElementList, positionContext) ||
+      originalElementList[index!]
+    const curTr = element?.trList?.[trIndex!]
+    const curTd = curTr?.tdList?.[tdIndex!]
+    if (!element || !curTr || !curTd) return
+    const oldRowspan = Math.max(1, curTd.rowspan || 1)
+    const oldColspan = Math.max(1, curTd.colspan || 1)
+    const rowCount = Math.max(1, Math.min(20, Math.floor(payload.rowCount || 1)))
+    const colCount = Math.max(1, Math.min(20, Math.floor(payload.colCount || 1)))
+    console.log('[splitCellDiag] enter splitTableCell', {
+      payload,
+      rowCount,
+      colCount,
+      oldRowspan,
+      oldColspan,
+      context: {
+        isTable: positionContext.isTable,
+        index,
+        trIndex,
+        tdIndex,
+        tableId: positionContext.tableId,
+        trId: positionContext.trId,
+        tdId: positionContext.tdId,
+        tablePath: positionContext.tablePath
+      },
+      resolvedElementId: element.id,
+      resolvedIsFallback: !this.position.getTableElementByContext(
+        originalElementList,
+        positionContext
+      ),
+      curTr: { id: curTr.id, tdCount: curTr.tdList.length },
+      curTd: {
+        id: curTd.id,
+        rowIndex: curTd.rowIndex,
+        colIndex: curTd.colIndex,
+        trIndex: curTd.trIndex,
+        tdIndex: curTd.tdIndex,
+        rowspan: curTd.rowspan,
+        colspan: curTd.colspan,
+        valueCount: curTd.value?.length ?? 0,
+        valuePreview: curTd.value?.slice(0, 3).map(item => item.value)
+      }
+    })
+    if (rowCount === 1 && colCount === 1) {
+      if (oldRowspan > 1 || oldColspan > 1) this.cancelMergeTableCell()
+      return
+    }
+    // 使用坐标边界重规划：均分目标边界 + 区域内外已有单元格边界（±3 吸附合并）。
+    this.tableParticle.computeRowColInfo(element)
+    const startRow = curTd.rowIndex ?? trIndex!
+    const startCol = curTd.colIndex ?? tdIndex!
+    const originalValue = curTd.value
+    const colgroup = element.colgroup || (element.colgroup = [])
+    const trList = element.trList || []
+    const snapshot = (stage: string) => {
+      const data = {
+        startRow,
+        startCol,
+        colgroup: element.colgroup?.map(item => item.width),
+        rows: (element.trList || []).map((tr, rowIndex) => ({
+          rowIndex,
+          id: tr.id,
+          height: tr.height,
+          tds: tr.tdList.map(td => ({
+            id: td.id,
+            rowIndex: td.rowIndex,
+            colIndex: td.colIndex,
+            rowspan: td.rowspan,
+            colspan: td.colspan,
+            firstValue: td.value?.[0]?.value
+          }))
+        }))
+      }
+      console.log(`[splitCellDiag] ${stage}`, JSON.stringify(data))
+    }
+    snapshot('before')
+
+    const origXBounds: number[] = [0]
+    for (const item of colgroup) {
+      origXBounds.push(origXBounds[origXBounds.length - 1] + (item.width || 0))
+    }
+    const origYBounds: number[] = [0]
+    for (const tr of trList) {
+      origYBounds.push(
+        origYBounds[origYBounds.length - 1] +
+          (tr.height || this.options.table.defaultTrMinHeight)
+      )
+    }
+    const startX = curTd.x ?? origXBounds[startCol]
+    const startY = curTd.y ?? origYBounds[startRow]
+    const totalWidth =
+      (curTd.width ?? origXBounds[startCol + oldColspan] - startX) ||
+      this.options.table.defaultColMinWidth * oldColspan
+    const totalHeight =
+      (curTd.height ?? origYBounds[startRow + oldRowspan] - startY) ||
+      this.options.table.defaultTrMinHeight * oldRowspan
+    const endX = startX + totalWidth
+    const endY = startY + totalHeight
+
+    const equalXIndexes = Array.from(
+      { length: colCount + 1 },
+      (_, i) => startX + (i * totalWidth) / colCount
+    )
+    const equalYIndexes = Array.from(
+      { length: rowCount + 1 },
+      (_, i) => startY + (i * totalHeight) / rowCount
+    )
+    const xIndexes = [...equalXIndexes]
+    const yIndexes = [...equalYIndexes]
+    const collectBoundary = (bounds: number[], value: number) => {
+      if (bounds.some(item => Math.abs(item - value) <= 3)) return
+      bounds.push(value)
+    }
+    const uniqueTds: ITd[] = []
+    const seenTd = new Set<ITd>()
+    for (let r = 0; r < trList.length; r++) {
+      for (const td of trList[r].tdList) {
+        if (!seenTd.has(td)) {
+          seenTd.add(td)
+          uniqueTds.push(td)
+        }
+        if (td === curTd) continue
+        const c = td.colIndex ?? 0
+        const x = td.x ?? origXBounds[c]
+        const w =
+          td.width ??
+          origXBounds[c + (td.colspan || 1)] - origXBounds[c]
+        if (x < endX && x + w > startX) {
+          collectBoundary(xIndexes, x)
+          collectBoundary(xIndexes, x + w)
+        }
+        const y = td.y ?? origYBounds[r]
+        const h =
+          td.height ??
+          origYBounds[r + (td.rowspan || 1)] - origYBounds[r]
+        if (y < endY && y + h > startY) {
+          collectBoundary(yIndexes, y)
+          collectBoundary(yIndexes, y + h)
+        }
+      }
+    }
+    const normalizeBounds = (bounds: number[]): number[] => {
+      const sorted = [...bounds].sort((a, b) => a - b)
+      const result: number[] = []
+      for (const value of sorted) {
+        if (!result.length || value - result[result.length - 1] > 3) {
+          result.push(value)
+        }
+      }
+      return result
+    }
+    const finalXBounds = normalizeBounds(
+      origXBounds
+        .filter(value => value < startX - 3 || value > endX + 3)
+        .concat(xIndexes)
+    )
+    const finalYBounds = normalizeBounds(
+      origYBounds
+        .filter(value => value < startY - 3 || value > endY + 3)
+        .concat(yIndexes)
+    )
+    console.log('[splitCellDiag] coordinateBounds', JSON.stringify({
+      startX,
+      endX,
+      startY,
+      endY,
+      xIndexes,
+      yIndexes,
+      finalXBounds,
+      finalYBounds
+    }))
+
+    const findBoundIndex = (bounds: number[], value: number): number => {
+      let best = 0
+      let min = Infinity
+      for (let i = 0; i < bounds.length; i++) {
+        const diff = Math.abs(bounds[i] - value)
+        if (diff < min) {
+          min = diff
+          best = i
+        }
+      }
+      return best
+    }
+
+    const newColgroup: IColgroup[] = finalXBounds
+      .slice(0, -1)
+      .map((value, index) => ({
+        ...colgroup[Math.min(index, colgroup.length - 1)],
+        width: finalXBounds[index + 1] - value
+      }))
+    const oldTrByY = new Map<number, ITr>()
+    for (let r = 0; r < trList.length; r++) {
+      oldTrByY.set(origYBounds[r], trList[r])
+    }
+    const usedOldTr = new Set<ITr>()
+    const newTrList: ITr[] = finalYBounds.slice(0, -1).map((value, index) => {
+      const matched = oldTrByY.get(value)
+      const inRegion = value >= startY - 3 && value < endY
+      const tr =
+        matched && !usedOldTr.has(matched)
+          ? matched
+          : { id: getUUID(), height: 0, tdList: [] } as ITr
+      if (matched) usedOldTr.add(matched)
+      tr.height = finalYBounds[index + 1] - value
+      tr.minHeight = tr.height
+      if (inRegion) tr.forceMinHeight = true
+      return tr
+    })
+
+    const newGrid: (ITd | null)[][] = Array.from(
+      { length: newTrList.length },
+      () => Array.from({ length: newColgroup.length }, () => null)
+    )
+    for (const td of uniqueTds) {
+      if (td === curTd) continue
+      const r = td.rowIndex ?? 0
+      const c = td.colIndex ?? 0
+      const x = td.x ?? origXBounds[c]
+      const y = td.y ?? origYBounds[r]
+      const w =
+        td.width ?? origXBounds[c + (td.colspan || 1)] - origXBounds[c]
+      const h =
+        td.height ?? origYBounds[r + (td.rowspan || 1)] - origYBounds[r]
+      const nr = findBoundIndex(finalYBounds, y)
+      const nc = findBoundIndex(finalXBounds, x)
+      td.rowspan = Math.max(1, findBoundIndex(finalYBounds, y + h) - nr)
+      td.colspan = Math.max(1, findBoundIndex(finalXBounds, x + w) - nc)
+      td.rowIndex = nr
+      td.colIndex = nc
+      for (let rr = nr; rr < Math.min(newTrList.length, nr + td.rowspan); rr++) {
+        for (let cc = nc; cc < Math.min(newColgroup.length, nc + td.colspan); cc++) {
+          newGrid[rr][cc] = td
+        }
+      }
+    }
+
+    const startRowIndex = findBoundIndex(finalYBounds, startY)
+    let firstCellId = ''
+    for (let i = 0; i < rowCount; i++) {
+      const rowFrom = findBoundIndex(finalYBounds, equalYIndexes[i])
+      const rowTo = findBoundIndex(finalYBounds, equalYIndexes[i + 1])
+      const rowspan = Math.max(1, rowTo - rowFrom)
+      for (let j = 0; j < colCount; j++) {
+        const colFrom = findBoundIndex(finalXBounds, equalXIndexes[j])
+        const colTo = findBoundIndex(finalXBounds, equalXIndexes[j + 1])
+        const colspan = Math.max(1, colTo - colFrom)
+        const tdId = getUUID()
+        const isFirst = i === 0 && j === 0
+        if (isFirst) firstCellId = tdId
+        const td: ITd = {
+          id: tdId,
+          rowspan,
+          colspan,
+          value: isFirst
+            ? originalValue
+            : [
+                {
+                  value: ZERO,
+                  size: 16,
+                  tableId: element.id,
+                  trId: newTrList[rowFrom].id,
+                  tdId
+                }
+              ],
+          rowIndex: rowFrom,
+          colIndex: colFrom
+        }
+        for (let rr = rowFrom; rr < rowFrom + rowspan; rr++) {
+          for (let cc = colFrom; cc < colFrom + colspan; cc++) {
+            newGrid[rr][cc] = td
+          }
+        }
+      }
+    }
+
+    let filledGapCount = 0
+    for (let r = 0; r < newTrList.length; r++) {
+      for (let c = 0; c < newColgroup.length; c++) {
+        if (newGrid[r][c]) continue
+        filledGapCount++
+        const tdId = getUUID()
+        newGrid[r][c] = {
+          id: tdId,
+          rowspan: 1,
+          colspan: 1,
+          value: [
+            {
+              value: ZERO,
+              size: 16,
+              tableId: element.id,
+              trId: newTrList[r].id,
+              tdId
+            }
+          ],
+          rowIndex: r,
+          colIndex: c
+        }
+      }
+    }
+
+    let firstCellIndex = 0
+    const used = new Set<ITd>()
+    for (let r = 0; r < newTrList.length; r++) {
+      const tr = newTrList[r]
+      const tdList: ITd[] = []
+      for (let c = 0; c < newColgroup.length; c++) {
+        const td = newGrid[r][c]
+        if (!td || used.has(td)) continue
+        if (td.id === firstCellId) firstCellIndex = tdList.length
+        used.add(td)
+        tdList.push(td)
+      }
+      tr.tdList = tdList
+      tdList.forEach((td, d) => {
+        td.trIndex = r
+        td.tdIndex = d
+        for (const item of td.value || []) {
+          item.tableId = element.id
+          item.trId = tr.id
+          item.tdId = td.id
+        }
+      })
+    }
+    element.trList = newTrList
+    element.colgroup = newColgroup
+    snapshot('afterRebuild')
+    console.log('[splitCellDiag] newCells', JSON.stringify({
+      inserted: rowCount * colCount,
+      firstCellId,
+      firstCellIndex,
+      filledGapCount,
+      firstCellValue: newTrList[startRowIndex]?.tdList[firstCellIndex]?.value?.[0]?.value
+    }))
+
+    this.position.setPositionContext(
+      this.position.buildTablePositionContext(
+        positionContext,
+        element,
+        startRowIndex,
+        firstCellIndex
+      )
+    )
+    this.draw.render()
+    snapshot('afterRender')
+    this.tableTool.render()
+  }
+
   public tableTdVerticalAlign(payload: VerticalAlign) {
     const rowCol = this.tableParticle.getRangeRowCol()
     if (!rowCol) return
@@ -916,18 +1280,155 @@ export class TableOperate {
     })
   }
 
-  public tableBorderType(payload: TableBorder) {
+  private getCurrentTableElement(): IElement | null {
     const positionContext = this.position.getPositionContext()
-    if (!positionContext.isTable) return
-    const { index } = positionContext
+    if (!positionContext.isTable) return null
     const originalElementList = this.draw.getOriginalElementList()
-    const element = originalElementList[index!]
+    return (
+      this.position.getTableElementByContext(
+        originalElementList,
+        positionContext
+      ) ||
+      originalElementList[positionContext.index!] ||
+      null
+    )
+  }
+
+  private getAllTdList(element: IElement): ITd[] {
+    const tdList: ITd[] = []
+    element.trList?.forEach(tr => tr.tdList.forEach(td => tdList.push(td)))
+    return tdList
+  }
+
+  /** 单元格当前实际生效的边框：显式 borderTypes 优先，否则按表格级边框推算 */
+  public getEffectiveTdBorderTypes(
+    td: ITd,
+    element: IElement,
+    borderType: TableBorder = element.borderType || TableBorder.ALL,
+    force = false
+  ): TdBorder[] {
+    if (!force && td.borderTypes?.length) return [...td.borderTypes]
+    if (borderType === TableBorder.EMPTY) return []
+    const rowCount = element.trList?.length || 0
+    const colCount = element.colgroup?.length || 0
+    const rowIndex = td.rowIndex ?? 0
+    const colIndex = td.colIndex ?? 0
+    const isLastRow = rowIndex + (td.rowspan || 1) >= rowCount
+    const isLastCol = colIndex + (td.colspan || 1) >= colCount
+    if (borderType === TableBorder.EXTERNAL) {
+      const result: TdBorder[] = []
+      if (rowIndex === 0) result.push(TdBorder.TOP)
+      if (isLastRow) result.push(TdBorder.BOTTOM)
+      if (colIndex === 0) result.push(TdBorder.LEFT)
+      if (isLastCol) result.push(TdBorder.RIGHT)
+      return result
+    }
+    if (borderType === TableBorder.INTERNAL) {
+      const result: TdBorder[] = []
+      if (rowIndex > 0) result.push(TdBorder.TOP)
+      if (!isLastRow) result.push(TdBorder.BOTTOM)
+      if (colIndex > 0) result.push(TdBorder.LEFT)
+      if (!isLastCol) result.push(TdBorder.RIGHT)
+      return result
+    }
+    return [TdBorder.TOP, TdBorder.RIGHT, TdBorder.BOTTOM, TdBorder.LEFT]
+  }
+
+  private getAdjacentTd(
+    td: ITd,
+    side: TdBorder,
+    tdList: ITd[]
+  ): ITd | null {
+    const row = td.rowIndex ?? 0
+    const col = td.colIndex ?? 0
+    const rowSpan = td.rowspan || 1
+    const colSpan = td.colspan || 1
+    const rowOverlap = (target: ITd) => {
+      const targetRow = target.rowIndex ?? 0
+      return (
+        targetRow < row + rowSpan && targetRow + (target.rowspan || 1) > row
+      )
+    }
+    const colOverlap = (target: ITd) => {
+      const targetCol = target.colIndex ?? 0
+      return (
+        targetCol < col + colSpan && targetCol + (target.colspan || 1) > col
+      )
+    }
+    if (side === TdBorder.LEFT) {
+      return (
+        tdList.find(
+          target =>
+            (target.colIndex ?? 0) + (target.colspan || 1) - 1 === col - 1 &&
+            rowOverlap(target)
+        ) || null
+      )
+    }
+    if (side === TdBorder.RIGHT) {
+      return (
+        tdList.find(
+          target =>
+            (target.colIndex ?? 0) === col + colSpan && rowOverlap(target)
+        ) || null
+      )
+    }
+    if (side === TdBorder.TOP) {
+      return (
+        tdList.find(
+          target =>
+            (target.rowIndex ?? 0) + (target.rowspan || 1) - 1 === row - 1 &&
+            colOverlap(target)
+        ) || null
+      )
+    }
+    return (
+      tdList.find(
+        target =>
+          (target.rowIndex ?? 0) === row + rowSpan && colOverlap(target)
+      ) || null
+    )
+  }
+
+  private setTdBorder(td: ITd, side: TdBorder, isSet: boolean) {
+    if (!td.borderTypes) td.borderTypes = []
+    const index = td.borderTypes.indexOf(side)
+    if (isSet) {
+      if (!~index) td.borderTypes.push(side)
+    } else if (~index) {
+      td.borderTypes.splice(index, 1)
+    }
+  }
+
+  private static readonly OPPOSITE_BORDER: Record<TdBorder, TdBorder> = {
+    [TdBorder.TOP]: TdBorder.BOTTOM,
+    [TdBorder.BOTTOM]: TdBorder.TOP,
+    [TdBorder.LEFT]: TdBorder.RIGHT,
+    [TdBorder.RIGHT]: TdBorder.LEFT
+  }
+
+  public tableBorderType(payload: TableBorder) {
+    const element = this.getCurrentTableElement()
+    if (!element) return
+    const tdList = this.getAllTdList(element)
+    const hasCustomBorder =
+      element.borderType === TableBorder.EMPTY ||
+      tdList.some(td => !!td.borderTypes?.length)
     if (
-      (!element.borderType && payload === TableBorder.ALL) ||
-      element.borderType === payload
+      !hasCustomBorder &&
+      ((!element.borderType && payload === TableBorder.ALL) ||
+        element.borderType === payload)
     ) {
       return
     }
+    // 表格级边框同样固化到单元格，保证工具栏状态与实际绘制一致
+    tdList.forEach(td => {
+      td.borderTypes = this.getEffectiveTdBorderTypes(
+        td,
+        element,
+        payload,
+        true
+      )
+    })
     element.borderType = payload
     const { endIndex } = this.range.getRange()
     this.draw.render({
@@ -959,28 +1460,36 @@ export class TableOperate {
   public tableTdBorderType(payload: TdBorder) {
     const rowCol = this.tableParticle.getRangeRowCol()
     if (!rowCol) return
-    const tdList = rowCol.flat()
-    // 存在则设置边框类型，否则取消设置
-    const isSetBorderType = tdList.some(
+    const element = this.getCurrentTableElement()
+    if (!element) return
+    const allTdList = this.getAllTdList(element)
+    // 首次按单元格编辑时，把表格级边框固化为每个单元格边框，
+    // 并切换到单元格边框模式，否则表格级线会覆盖单元格的增删
+    if (
+      element.borderType !== TableBorder.EMPTY &&
+      !allTdList.some(td => !!td.borderTypes?.length)
+    ) {
+      allTdList.forEach(td => {
+        td.borderTypes = this.getEffectiveTdBorderTypes(
+          td,
+          element,
+          element.borderType || TableBorder.ALL,
+          true
+        )
+      })
+      element.borderType = TableBorder.EMPTY
+    }
+    const selectedTdList = rowCol.flat()
+    const isSetBorderType = selectedTdList.some(
       td => !td.borderTypes?.includes(payload)
     )
-    tdList.forEach(td => {
-      if (!td.borderTypes) {
-        td.borderTypes = []
-      }
-      const borderTypeIndex = td.borderTypes.findIndex(type => type === payload)
-      if (isSetBorderType) {
-        if (!~borderTypeIndex) {
-          td.borderTypes.push(payload)
-        }
-      } else {
-        if (~borderTypeIndex) {
-          td.borderTypes.splice(borderTypeIndex, 1)
-        }
-      }
-      // 不存在边框设置时删除字段
-      if (!td.borderTypes.length) {
-        delete td.borderTypes
+    const opposite = TableOperate.OPPOSITE_BORDER[payload]
+    selectedTdList.forEach(td => {
+      this.setTdBorder(td, payload, isSetBorderType)
+      // 相邻单元格共享同一条线，需同步对边，否则线仍由邻格绘制
+      const adjacent = this.getAdjacentTd(td, payload, allTdList)
+      if (adjacent) {
+        this.setTdBorder(adjacent, opposite, isSetBorderType)
       }
     })
     const { endIndex } = this.range.getRange()

@@ -386,3 +386,113 @@
 .ccc-dialog-cap-shadow input:focus {
   border-color: #4991f2;
 }
+
+/* 脚本输入：右上角快捷模板入口 */
+.ccc-dialog-script,
+.ccc-dialog-key-picker {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.ccc-dialog-key-picker__input {
+  width: 100% !important;
+  padding-right: 32px !important;
+}
+
+.ccc-dialog-script__input {
+  width: 100% !important;
+  padding-right: 34px !important;
+  line-height: 1.5;
+  user-select: text !important;
+  resize: vertical;
+}
+
+.ccc-dialog-script__add {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #d3d3d3;
+  border-radius: 3px;
+  background: #fff;
+  color: #4991f2;
+  font-size: 16px;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ccc-dialog-script__add:hover {
+  background: #eef5ff;
+  border-color: #4991f2;
+}
+
+.ccc-dialog-script__menu {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  z-index: 20;
+  width: 460px;
+  max-width: 90vw;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid #e2e6ed;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
+}
+
+.ccc-dialog-script__group + .ccc-dialog-script__group {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e6ed;
+}
+
+.ccc-dialog-script__group-title {
+  margin-bottom: 6px;
+  color: #193758;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ccc-dialog-script__group-note {
+  margin-bottom: 8px;
+  color: #7a8290;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ccc-dialog-script__option {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ccc-dialog-script__option:hover {
+  background: #eef5ff;
+}
+
+.ccc-dialog-script__option span {
+  display: block;
+  margin-bottom: 2px;
+  color: #3d4757;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ccc-dialog-script__option code {
+  display: block;
+  color: #87909c;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

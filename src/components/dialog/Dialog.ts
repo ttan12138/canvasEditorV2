@@ -3,12 +3,25 @@ import type { IImageCaption } from '../../editor/interface/Element'
 import type { IImageCountConfig } from '../../editor/interface/Control'
 import './dialog.css'
 
+export interface IDialogScriptTemplate {
+  label: string
+  value: string
+  hint?: string
+}
+
+export interface IDialogScriptGroup {
+  mode: string
+  label: string
+  note?: string
+  options: IDialogScriptTemplate[]
+}
+
 export interface IDialogData {
   type: string
   label?: string
   name?: string
   value?: string | boolean
-  options?: { label: string; value: string }[]
+  options?: { label: string; value: string; group?: string }[]
   placeholder?: string
   width?: number
   height?: number
@@ -23,6 +36,11 @@ export interface IDialogData {
   defaultCount?: number
   /** 容器类类型的回填数据：countConfig 为 IImageCountConfig[]，captionStyle 为 Partial<IImageCaption> */
   initial?: unknown
+  /** script：输入框右上角快捷模板；按 mode 分组，切换模式时自动切换首选分组 */
+  scriptGroups?: IDialogScriptGroup[]
+  scriptModeField?: string
+  /** keyPicker：replace=替换当前输入；appendList=按逗号分隔追加 */
+  keyPickerMode?: 'replace' | 'appendList'
 }
 
 export interface IDialogConfirm {
@@ -154,6 +172,8 @@ export class Dialog {
     field: string
     equals: boolean | string
   }[]
+  /** script 快捷菜单的 document 监听清理函数 */
+  private menuCleanups: (() => void)[]
 
   constructor(options: IDialogOptions) {
     this.options = options
@@ -162,6 +182,7 @@ export class Dialog {
     this.inputList = []
     this.fieldGetters = new Map()
     this.dependents = []
+    this.menuCleanups = []
     this._render()
   }
 
@@ -544,6 +565,233 @@ export class Dialog {
       return itemContainer
     }
 
+    // ============ 脚本输入（textarea + 右上角快捷模板） ============
+    if (option.type === 'script') {
+      itemContainer.classList.add('ccc-dialog-option__item--block')
+      if (option.label) {
+        const label = document.createElement('div')
+        label.classList.add('ccc-dialog-option__label')
+        label.append(document.createTextNode(option.label))
+        itemContainer.append(label)
+      }
+      const wrap = document.createElement('div')
+      wrap.classList.add('ccc-dialog-script')
+      const { input } = this._mkInput({
+        type: 'textarea',
+        name: option.name,
+        value:
+          option.value == null ? '' : String(option.value),
+        placeholder: option.placeholder,
+        width: option.width,
+        height: option.height
+      })
+      const textarea = input as HTMLTextAreaElement
+      textarea.classList.add('ccc-dialog-script__input')
+      const addButton = document.createElement('button')
+      addButton.type = 'button'
+      addButton.className = 'ccc-dialog-script__add'
+      addButton.textContent = '+'
+      addButton.title = '选择快捷条件模板'
+      const menu = document.createElement('div')
+      menu.className = 'ccc-dialog-script__menu'
+      menu.style.display = 'none'
+
+      const onDocMouseDown = (event: MouseEvent) => {
+        if (!wrap.contains(event.target as Node)) closeMenu()
+      }
+      const removeDocListener = () =>
+        document.removeEventListener('mousedown', onDocMouseDown)
+      const closeMenu = () => {
+        menu.style.display = 'none'
+        removeDocListener()
+      }
+      this.menuCleanups.push(removeDocListener)
+
+      const renderMenu = () => {
+        menu.replaceChildren()
+        const modeInput = option.scriptModeField
+          ? this.inputList.find(i => i.name === option.scriptModeField)
+          : undefined
+        const currentMode = modeInput?.value || ''
+        const groups = [
+          ...(option.scriptGroups ?? []).filter(g => g.mode === currentMode),
+          ...(option.scriptGroups ?? []).filter(g => g.mode !== currentMode)
+        ]
+        for (const group of groups) {
+          const groupEl = document.createElement('div')
+          groupEl.classList.add('ccc-dialog-script__group')
+          const title = document.createElement('div')
+          title.classList.add('ccc-dialog-script__group-title')
+          title.textContent =
+            group.label + (group.mode === currentMode ? '（当前）' : '')
+          groupEl.append(title)
+          if (group.note) {
+            const note = document.createElement('div')
+            note.classList.add('ccc-dialog-script__group-note')
+            note.textContent = group.note
+            groupEl.append(note)
+          }
+          for (const template of group.options) {
+            const item = document.createElement('button')
+            item.type = 'button'
+            item.className = 'ccc-dialog-script__option'
+            item.title = template.value
+            const label = document.createElement('span')
+            label.textContent = template.label
+            const code = document.createElement('code')
+            code.textContent =
+              template.hint ??
+              template.value.replace(/\s+/g, ' ').slice(0, 90)
+            item.append(label, code)
+            item.onclick = () => {
+              textarea.value = template.value
+              textarea.dispatchEvent(new Event('input', { bubbles: true }))
+              textarea.dispatchEvent(new Event('change', { bubbles: true }))
+              if (modeInput && modeInput.value !== group.mode) {
+                modeInput.value = group.mode
+                modeInput.dispatchEvent(new Event('change', { bubbles: true }))
+              }
+              closeMenu()
+              textarea.focus()
+            }
+            groupEl.append(item)
+          }
+          menu.append(groupEl)
+        }
+      }
+
+      addButton.onclick = event => {
+        event.stopPropagation()
+        if (menu.style.display !== 'none') {
+          closeMenu()
+          return
+        }
+        renderMenu()
+        menu.style.display = ''
+        document.addEventListener('mousedown', onDocMouseDown)
+      }
+
+      wrap.append(textarea, addButton, menu)
+      itemContainer.append(wrap)
+      this.inputList.push(input)
+      return itemContainer
+    }
+
+    // ============ 快捷占位符输入（text + 右上角 +） ============
+    if (option.type === 'keyPicker') {
+      itemContainer.classList.add('ccc-dialog-option__item--block')
+      if (option.label) {
+        const label = document.createElement('div')
+        label.classList.add('ccc-dialog-option__label')
+        label.append(document.createTextNode(option.label))
+        itemContainer.append(label)
+      }
+      const wrap = document.createElement('div')
+      wrap.classList.add('ccc-dialog-key-picker')
+      const { input } = this._mkInput({
+        type: 'text',
+        name: option.name,
+        value: option.value == null ? '' : String(option.value),
+        placeholder: option.placeholder,
+        width: option.width
+      })
+      const textInput = input as HTMLInputElement
+      textInput.classList.add('ccc-dialog-key-picker__input')
+      const addButton = document.createElement('button')
+      addButton.type = 'button'
+      addButton.className = 'ccc-dialog-script__add'
+      addButton.textContent = '+'
+      addButton.title = '选择快捷占位符'
+      const menu = document.createElement('div')
+      menu.className = 'ccc-dialog-script__menu'
+      menu.style.display = 'none'
+
+      const onDocMouseDown = (event: MouseEvent) => {
+        if (!wrap.contains(event.target as Node)) closeMenu()
+      }
+      const removeDocListener = () =>
+        document.removeEventListener('mousedown', onDocMouseDown)
+      const closeMenu = () => {
+        menu.style.display = 'none'
+        removeDocListener()
+      }
+      this.menuCleanups.push(removeDocListener)
+
+      const renderMenu = () => {
+        menu.replaceChildren()
+        const groups: {
+          label: string
+          options: { label: string; value: string; group?: string }[]
+        }[] = []
+        for (const item of option.options ?? []) {
+          const groupName = item.group || ''
+          let group = groups.find(g => g.label === groupName)
+          if (!group) {
+            group = { label: groupName, options: [] }
+            groups.push(group)
+          }
+          group.options.push(item)
+        }
+        for (const group of groups) {
+          const groupEl = document.createElement('div')
+          groupEl.classList.add('ccc-dialog-script__group')
+          if (group.label) {
+            const title = document.createElement('div')
+            title.classList.add('ccc-dialog-script__group-title')
+            title.textContent = group.label
+            groupEl.append(title)
+          }
+          for (const template of group.options) {
+            const item = document.createElement('button')
+            item.type = 'button'
+            item.className = 'ccc-dialog-script__option'
+            item.title = template.value
+            const label = document.createElement('span')
+            label.textContent = template.label
+            const code = document.createElement('code')
+            code.textContent = template.value
+            item.append(label, code)
+            item.onclick = () => {
+              const current = textInput.value.trim()
+              if (option.keyPickerMode === 'appendList') {
+                if (!current) {
+                  textInput.value = template.value
+                } else if (/,\s*$/.test(current)) {
+                  textInput.value = `${current} ${template.value}`
+                } else {
+                  textInput.value = `${current}, ${template.value}`
+                }
+              } else {
+                textInput.value = template.value
+              }
+              textInput.dispatchEvent(new Event('input', { bubbles: true }))
+              textInput.dispatchEvent(new Event('change', { bubbles: true }))
+              closeMenu()
+              textInput.focus()
+            }
+            groupEl.append(item)
+          }
+          menu.append(groupEl)
+        }
+      }
+
+      addButton.onclick = event => {
+        event.stopPropagation()
+        if (menu.style.display !== 'none') {
+          closeMenu()
+          return
+        }
+        renderMenu()
+        menu.style.display = ''
+        document.addEventListener('mousedown', onDocMouseDown)
+      }
+
+      wrap.append(textInput, addButton, menu)
+      itemContainer.append(wrap)
+      this.inputList.push(input)
+      return itemContainer
+    }
+
     // ============ 普通字段（text/select/textarea/switch/checkbox） ============
     if (option.label) {
       const optionName = document.createElement('span')
@@ -686,6 +934,8 @@ export class Dialog {
   }
 
   private _dispose() {
+    for (const cleanup of this.menuCleanups) cleanup()
+    this.menuCleanups = []
     this.mask?.remove()
     this.container?.remove()
   }

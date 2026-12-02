@@ -2306,13 +2306,16 @@ export class Draw {
         if (hasLinkage && !isEditMode) {
           showMap = resolveCellShow(element)
         }
-        // 重置tr高度：行高不可低于一个单元格最小高度
+        // 重置tr高度：行高不可低于一个单元格最小高度；
+        // 拆分单元格均分出的行通过 forceMinHeight 保留精确高度。
         const tdMinHeight =
           tdPaddingHeight + defaultSize + (rowMargin * 2) / scale
         for (let t = 0; t < trList.length; t++) {
           const tr = trList[t]
-          // 行高默认当前最小高度，后续根据内容自适应
-          tr.height = Math.max(tdMinHeight, tr.minHeight || 0)
+          tr.height =
+            tr.forceMinHeight && tr.minHeight !== undefined
+              ? tr.minHeight
+              : Math.max(tdMinHeight, tr.minHeight || 0)
           tr.minHeight = tr.height
         }
         // 表格不允许超出正文区域时：等比例压缩列宽至内容区内，并清除横向偏移

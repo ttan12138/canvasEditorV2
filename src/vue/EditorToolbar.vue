@@ -4,13 +4,18 @@ import {
   ListStyle,
   ListType,
   RowFlex,
+  TableBorder,
+  TdBorder,
+  TdSlash,
   TitleLevel,
   type Command
 } from '../editor'
 import { useEditorContext } from './context'
 import { openControlConfigDialog } from '../components/dialog/controlConfigDialog'
+import { openSplitCellDialog } from '../components/dialog/splitCellDialog'
 import OptionsConfigDialog from './OptionsConfigDialog.vue'
 import Icon from './Icon.vue'
+import TableIcon from './TableIcon.vue'
 
 // 表单模式精简工具栏（simplified）：隐藏「插入占位符 / 表格 / 打印模块 / 导入 Word / 选项配置」
 // 等编辑与管理类按钮，仅保留格式化按键与缩放区。
@@ -140,6 +145,158 @@ const ALIGN_OPTIONS: Array<{ label: string; rowFlex: RowFlex; icon: string }> = 
   { label: '两端对齐', rowFlex: RowFlex.ALIGNMENT, icon: 'align-justify' }
 ]
 
+type TableCellAction = {
+  label: string
+  icon: string
+  borderType?: TdBorder
+  slashType?: TdSlash
+  run: (command: Command) => void
+}
+
+const TABLE_DELETE_ACTIONS: TableCellAction[] = [
+  {
+    label: '删除1行',
+    icon: 'delete-row',
+    run: c => c.executeDeleteTableRow()
+  },
+  {
+    label: '删除1列',
+    icon: 'delete-column',
+    run: c => c.executeDeleteTableCol()
+  },
+  {
+    label: '删除整个表格',
+    icon: 'delete-table',
+    run: c => c.executeDeleteTable()
+  }
+]
+
+const TABLE_INSERT_ACTIONS: TableCellAction[] = [
+  {
+    label: '插入 3×3 表格',
+    icon: 'insert-table',
+    run: c => c.executeInsertTable(3, 3)
+  },
+  {
+    label: '上方插入1行',
+    icon: 'insert-row-above',
+    run: c => c.executeInsertTableTopRow()
+  },
+  {
+    label: '下方插入1行',
+    icon: 'insert-row-below',
+    run: c => c.executeInsertTableBottomRow()
+  },
+  {
+    label: '左侧插入1列',
+    icon: 'insert-column-left',
+    run: c => c.executeInsertTableLeftCol()
+  },
+  {
+    label: '右侧插入1列',
+    icon: 'insert-column-right',
+    run: c => c.executeInsertTableRightCol()
+  }
+]
+
+const TABLE_BORDER_ACTIONS: TableCellAction[] = [
+  {
+    label: '所有框线',
+    icon: 'border-all',
+    run: c => c.executeTableBorderType(TableBorder.ALL)
+  },
+  {
+    label: '无框线',
+    icon: 'border-none',
+    run: c => c.executeTableBorderType(TableBorder.EMPTY)
+  },
+  {
+    label: '虚框线',
+    icon: 'border-all',
+    run: c => c.executeTableBorderType(TableBorder.DASH)
+  },
+  {
+    label: '外侧框线',
+    icon: 'border-outside',
+    run: c => c.executeTableBorderType(TableBorder.EXTERNAL)
+  },
+  {
+    label: '内侧框线',
+    icon: 'border-inside',
+    run: c => c.executeTableBorderType(TableBorder.INTERNAL)
+  }
+]
+
+const TABLE_TD_BORDER_ACTIONS: TableCellAction[] = [
+  {
+    label: '上边框',
+    icon: 'border-top',
+    borderType: TdBorder.TOP,
+    run: c => c.executeTableTdBorderType(TdBorder.TOP)
+  },
+  {
+    label: '右边框',
+    icon: 'border-right',
+    borderType: TdBorder.RIGHT,
+    run: c => c.executeTableTdBorderType(TdBorder.RIGHT)
+  },
+  {
+    label: '下边框',
+    icon: 'border-bottom',
+    borderType: TdBorder.BOTTOM,
+    run: c => c.executeTableTdBorderType(TdBorder.BOTTOM)
+  },
+  {
+    label: '左边框',
+    icon: 'border-left',
+    borderType: TdBorder.LEFT,
+    run: c => c.executeTableTdBorderType(TdBorder.LEFT)
+  },
+  {
+    label: '正斜线',
+    icon: 'slash-forward',
+    slashType: TdSlash.FORWARD,
+    run: c => c.executeTableTdSlashType(TdSlash.FORWARD)
+  },
+  {
+    label: '反斜线',
+    icon: 'slash-back',
+    slashType: TdSlash.BACK,
+    run: c => c.executeTableTdSlashType(TdSlash.BACK)
+  }
+]
+
+const runTableCellAction = (action: TableCellAction) => {
+  run(action.run)
+  closeDropdown()
+}
+
+// 边框/斜线是开关：保持下拉展开，便于连续切换并立即看到选中态变化
+const toggleTableCellAction = (action: TableCellAction) => {
+  run(action.run)
+}
+
+const openSplitCell = () => {
+  const command = ctx.getCommand()
+  if (!command) return
+  const size = command.getCurrentTableCellSize() || {
+    rowCount: 1,
+    colCount: 1
+  }
+  openSplitCellDialog({
+    defaultRowCount: size.rowCount,
+    defaultColCount: size.colCount,
+    onConfirm: ({ rowCount, colCount }) => {
+      console.log('[splitCellDiag] toolbar confirm', {
+        defaultSize: size,
+        rowCount,
+        colCount
+      })
+      command.splitTableCell({ rowCount, colCount })
+    }
+  })
+}
+
 // 字体族（与 index.html 菜单保持一致）
 const FONT_OPTIONS: Array<{ family: string; label: string }> = [
   { family: 'Microsoft YaHei', label: '微软雅黑' },
@@ -253,6 +410,16 @@ const isSizeActive = (size: number) => style.value?.size === size
 const isListActive = (listType: ListType | null, listStyle?: ListStyle) =>
   (style.value?.listType ?? null) === listType &&
   (!listStyle || style.value?.listStyle === listStyle)
+
+// 表格操作仅在光标/选区位于表格内时可用
+const inTable = computed(() => !!style.value?.isTable)
+
+// 边框/斜线选中态来自当前单元格数据；全部选中单元格均具备时才点亮
+const isTableCellActionActive = (action: TableCellAction) =>
+  (!!action.borderType &&
+    !!style.value?.tdBorderTypes?.includes(action.borderType)) ||
+  (!!action.slashType &&
+    !!style.value?.tdSlashTypes?.includes(action.slashType))
 
 const onColorChange = (evt: Event, type: 'color' | 'highlight') => {
   const value = (evt.target as HTMLInputElement).value
@@ -454,9 +621,63 @@ const focusPlaceholderNow = () => {
           </div>
         </div>
       </div>
-      <button type="button" title="快速表格" @click="run(c => c.executeInsertTable(3, 3))">
-        <Icon name="table-quick" />
+      <div class="ce-toolbar__dropdown">
+        <button type="button" title="删除行列" :disabled="!inTable" @click="toggleDropdown('tableDelete')">
+          <TableIcon name="delete-row" />
+        </button>
+        <div v-if="activeDropdown === 'tableDelete'" class="ce-toolbar__action-menu">
+          <button v-for="item in TABLE_DELETE_ACTIONS" :key="item.label" type="button" :title="item.label"
+            :disabled="!inTable" @click="runTableCellAction(item)">
+            <TableIcon :name="item.icon" />
+            <span class="ce-toolbar__action-label">{{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="ce-toolbar__dropdown">
+        <button type="button" title="插入表格或行列" :disabled="!inTable" @click="toggleDropdown('tableInsert')">
+          <TableIcon name="insert-table" />
+        </button>
+        <div v-if="activeDropdown === 'tableInsert'" class="ce-toolbar__action-menu">
+          <button v-for="item in TABLE_INSERT_ACTIONS" :key="item.label" type="button" :title="item.label"
+            :disabled="!inTable" @click="runTableCellAction(item)">
+            <TableIcon :name="item.icon" />
+            <span class="ce-toolbar__action-label">{{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="ce-toolbar__dropdown">
+        <button type="button" title="表格边框" :disabled="!inTable" @click="toggleDropdown('tableBorder')">
+          <TableIcon name="border-all" />
+        </button>
+        <div v-if="activeDropdown === 'tableBorder'" class="ce-toolbar__action-menu">
+          <button v-for="item in TABLE_BORDER_ACTIONS" :key="item.label" type="button" :title="item.label"
+            :disabled="!inTable" @click="runTableCellAction(item)">
+            <TableIcon :name="item.icon" />
+            <span class="ce-toolbar__action-label">{{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="ce-toolbar__dropdown">
+        <button type="button" title="单元格边框" :disabled="!inTable" @click="toggleDropdown('tableTdBorder')">
+          <TableIcon name="border-top" />
+        </button>
+        <div v-if="activeDropdown === 'tableTdBorder'" class="ce-toolbar__action-menu">
+          <button v-for="item in TABLE_TD_BORDER_ACTIONS" :key="item.label" type="button" :title="item.label"
+            :disabled="!inTable" :class="{ 'is-active': isTableCellActionActive(item) }"
+            @click="toggleTableCellAction(item)">
+            <TableIcon :name="item.icon" />
+            <span class="ce-toolbar__action-label">{{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+      <button type="button" title="合并单元格" :disabled="!inTable"
+        @click="run(c => c.executeMergeTableCell())">
+        <TableIcon name="merge-cells" />
       </button>
+      <button type="button" title="拆分单元格" :disabled="!inTable" @click="openSplitCell">
+        <TableIcon name="unmerge-cells" />
+      </button>
+
     </div>
 
     <span class="ce-toolbar__divider" />
@@ -719,5 +940,57 @@ const focusPlaceholderNow = () => {
 .ce-toolbar__table-row span.is-active {
   background: rgba(25, 55, 88, 0.12);
   border-color: rgba(25, 55, 88, 0.4);
+}
+
+.ce-toolbar__action-menu {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr);
+  gap: 2px;
+  padding: 4px;
+  max-height: 320px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #e2e6ed;
+  border-radius: 4px;
+  box-shadow: 0 2px 12px 0 rgb(56 56 56 / 20%);
+}
+
+.ce-toolbar__action-menu button {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #3d4757;
+  cursor: pointer;
+}
+
+.ce-toolbar__action-menu button:hover {
+  background: #ebecef;
+}
+
+.ce-toolbar__action-label {
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #3d4757;
+}
+
+.ce-toolbar__action-menu button.is-active .ce-toolbar__action-label {
+  color: #195892;
+}
+
+.ce-toolbar__action-menu button:disabled .ce-toolbar__action-label {
+  color: #c0c4cc;
 }
 </style>

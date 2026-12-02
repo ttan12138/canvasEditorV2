@@ -1,4 +1,5 @@
 import { Command, ControlType, ElementType } from '../../editor'
+import { flattenDefaultPlaceholderKeyGroups } from '../../editor/dataset/constant/PlaceholderKey'
 import type { IControl } from '../../editor/interface/Control'
 import type { IImageCaption } from '../../editor/interface/Element'
 import type { IImageCountConfig } from '../../editor/interface/Control'
@@ -40,29 +41,33 @@ const CAPTION_NUMBER_FIELDS = new Set([
  * - 编辑（existing 为已有控件）：回填 placeholder/prefix/postfix/图像控件能力/
  *   imageCountConfigs/captionStyle，并隐藏「默认值」（避免误改控件内容）。
  */
-export function buildControlDialogData(existing?: IControl): IDialogData[] {
-  const isEdit = !!existing
+export function buildControlDialogData(
+  existing?: IControl,
+  placeholderOptions: { label: string; value: string; group?: string }[] = []
+): IDialogData[] {
   const data: IDialogData[] = [
     {
-      type: 'text',
+      type: 'keyPicker',
       label: '占位符',
       name: 'placeholder',
       required: true,
-      placeholder: '请输入占位符',
-      value: existing?.placeholder ?? ''
+      placeholder: '请输入占位符，或点击右上角 + 选择',
+      value: existing?.placeholder ?? '',
+      keyPickerMode: 'replace',
+      options: placeholderOptions
     },
     // 编辑模式不暴露「默认值」（改值走 setValue，不在本弹窗职责内）
-    ...(isEdit
-      ? []
-      : [
-          {
-            type: 'text',
-            label: '默认值',
-            name: 'value',
-            placeholder: '请输入默认值',
-            value: ''
-          }
-        ]),
+    // ...(isEdit
+    //   ? []
+    //   : [
+    //       {
+    //         type: 'text',
+    //         label: '默认值',
+    //         name: 'value',
+    //         placeholder: '请输入默认值',
+    //         value: ''
+    //       }
+    //     ]),
     {
       type: 'text',
       label: '前缀',
@@ -168,9 +173,12 @@ export function openControlConfigDialog(
       existing = result[0] as unknown as IControl
     }
   }
-  const data = buildControlDialogData(existing)
+  const placeholderOptions = flattenDefaultPlaceholderKeyGroups(
+    command.getOptions().defaultPlaceholderKeys
+  )
+  const data = buildControlDialogData(existing, placeholderOptions)
   new Dialog({
-    title: isEdit ? '编辑控件' : '插入控件',
+    title: isEdit ? '编辑占位符' : '插入占位符',
     data,
     // 需求：定宽避免左右分组/多输入行把弹窗撑得过宽
     width: 860,

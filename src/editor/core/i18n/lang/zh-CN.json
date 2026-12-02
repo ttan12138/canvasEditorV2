@@ -8,7 +8,7 @@
       "print": "打印"
     },
     "control": {
-      "delete": "删除控件"
+      "delete": "删除占位符"
     },
     "hyperlink": {
       "delete": "删除链接",

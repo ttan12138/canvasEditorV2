@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useEditorContext } from './context'
+import type { IDefaultPlaceholderKeyGroup } from '../editor/interface/Editor'
+import { defaultPlaceholderKeyGroups } from '../editor/dataset/constant/PlaceholderKey'
 
 const ctx = useEditorContext()
 const getCommand = () => ctx.getCommand()
@@ -22,7 +24,7 @@ const selectOptions = (f: OptField): { label: string; value: string }[] =>
 interface OptField {
   path: string
   label: string
-  type: 'number' | 'text' | 'color' | 'select' | 'padding' | 'list' | 'json' | 'percent'
+  type: 'number' | 'text' | 'color' | 'select' | 'padding' | 'list' | 'json' | 'percent' | 'placeholderKeys'
   options?: { label: string; value: string }[]
   // 动态下拉选项来源：'placeholder' 表示取自文档内去重占位符（支持清空）
   dynamicOptions?: 'placeholder'
@@ -190,6 +192,16 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
         type: 'select',
         options: [{ label: '是', value: 'true' }, { label: '否', value: 'false' }],
         desc: '自动滚动占位符：是否自动滚动并聚焦'
+      }
+    ]
+  },
+  {
+    group: '快捷占位符库', fields: [
+      {
+        path: 'defaultPlaceholderKeys',
+        label: '默认占位符分组',
+        type: 'placeholderKeys',
+        desc: '控件占位符/条件数据源输入框右上角 + 的下拉来源；可编辑分类名称、排序，以及每组的 value/description 与排序'
       }
     ]
   },
@@ -425,7 +437,10 @@ const loadOptionsModel = () => {
   if (!cur) return
   optionGroups.forEach(g => g.fields.forEach(f => {
     const val = getOptByPath(cur, f.path)
-    if (f.type === 'padding') {
+    if (f.type === 'placeholderKeys') {
+      const source = Array.isArray(val) ? val : defaultPlaceholderKeyGroups
+      optModel[f.path] = JSON.parse(JSON.stringify(source))
+    } else if (f.type === 'padding') {
       optModel[f.path] = Array.isArray(val) ? [...val] : [0, 0, 0, 0]
     } else if (f.type === 'list') {
       // 数组 -> 逗号分隔字符串
@@ -442,6 +457,59 @@ const loadOptionsModel = () => {
       optModel[f.path] = val
     }
   }))
+}
+
+const getPlaceholderGroups = (): IDefaultPlaceholderKeyGroup[] => {
+  if (!Array.isArray(optModel.defaultPlaceholderKeys)) {
+    optModel.defaultPlaceholderKeys = JSON.parse(
+      JSON.stringify(defaultPlaceholderKeyGroups)
+    )
+  }
+  return optModel.defaultPlaceholderKeys as IDefaultPlaceholderKeyGroup[]
+}
+
+const addPlaceholderGroup = () => {
+  getPlaceholderGroups().push({
+    category: `新分类 ${getPlaceholderGroups().length + 1}`,
+    items: []
+  })
+}
+
+const removePlaceholderGroup = (index: number) => {
+  getPlaceholderGroups().splice(index, 1)
+}
+
+const movePlaceholderGroup = (index: number, delta: number) => {
+  const groups = getPlaceholderGroups()
+  const next = index + delta
+  if (next < 0 || next >= groups.length) return
+  const [moved] = groups.splice(index, 1)
+  groups.splice(next, 0, moved)
+}
+
+const addPlaceholderItem = (groupIndex: number) => {
+  const group = getPlaceholderGroups()[groupIndex]
+  if (!group) return
+  if (!Array.isArray(group.items)) group.items = []
+  group.items.push({ value: '_NEW_KEY_', description: '' })
+}
+
+const removePlaceholderItem = (groupIndex: number, itemIndex: number) => {
+  const group = getPlaceholderGroups()[groupIndex]
+  group?.items?.splice(itemIndex, 1)
+}
+
+const movePlaceholderItem = (
+  groupIndex: number,
+  itemIndex: number,
+  delta: number
+) => {
+  const group = getPlaceholderGroups()[groupIndex]
+  if (!group || !Array.isArray(group.items)) return
+  const next = itemIndex + delta
+  if (next < 0 || next >= group.items.length) return
+  const [moved] = group.items.splice(itemIndex, 1)
+  group.items.splice(next, 0, moved)
 }
 
 const open = () => {
@@ -462,7 +530,9 @@ const applyOptions = () => {
   const payload: Record<string, any> = {}
   optionGroups.forEach(g => g.fields.forEach(f => {
     let v = optModel[f.path]
-    if (f.type === 'padding') {
+    if (f.type === 'placeholderKeys') {
+      v = JSON.parse(JSON.stringify(v || []))
+    } else if (f.type === 'padding') {
       v = (Array.isArray(v) ? v : [0, 0, 0, 0]).map(n => Number(n) || 0)
     } else if (f.type === 'number') {
       v = Number(v)
@@ -565,6 +635,32 @@ defineExpose({ open, loadOptionsModel })
                 <template v-else-if="f.type === 'json'">
                   <textarea v-model="optModel[f.path]" class="cc-opt-json" rows="3"
                     placeholder='JSON 字符串，例如 {"print":{"backgroundDisabled":true}}'></textarea>
+                </template>
+                <template v-else-if="f.type === 'placeholderKeys'">
+                  <div class="cc-ph-groups">
+                    <div class="cc-ph-toolbar">
+                      <button type="button" @click="addPlaceholderGroup">+ 新增分类</button>
+                      <span>下拉列表按此顺序展示；点击应用后生效</span>
+                    </div>
+                    <div v-for="(group, gi) in getPlaceholderGroups()" :key="gi" class="cc-ph-group">
+                      <div class="cc-ph-group__head">
+                        <input v-model="group.category" class="cc-opt-input" placeholder="分类名称" />
+                        <button type="button" :disabled="gi === 0" @click="movePlaceholderGroup(gi, -1)">↑</button>
+                        <button type="button" :disabled="gi === getPlaceholderGroups().length - 1" @click="movePlaceholderGroup(gi, 1)">↓</button>
+                        <button type="button" @click="removePlaceholderGroup(gi)">删除分类</button>
+                      </div>
+                      <div class="cc-ph-items">
+                        <div v-for="(item, ii) in group.items" :key="ii" class="cc-ph-item">
+                          <input v-model="item.value" class="cc-opt-input" placeholder="_KEY_" />
+                          <input v-model="item.description" class="cc-opt-input" placeholder="用途" />
+                          <button type="button" :disabled="ii === 0" @click="movePlaceholderItem(gi, ii, -1)">↑</button>
+                          <button type="button" :disabled="ii === group.items.length - 1" @click="movePlaceholderItem(gi, ii, 1)">↓</button>
+                          <button type="button" @click="removePlaceholderItem(gi, ii)">删除</button>
+                        </div>
+                        <button type="button" class="cc-ph-add" @click="addPlaceholderItem(gi)">+ 新增占位符</button>
+                      </div>
+                    </div>
+                  </div>
                 </template>
                 <template v-else>
                   <input type="text" v-model="optModel[f.path]" class="cc-opt-input" />
@@ -775,5 +871,59 @@ defineExpose({ open, loadOptionsModel })
   border-color: #193758;
   background: #193758;
   color: #fff;
+}
+
+.cc-ph-groups {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-ph-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #9097a1;
+  font-size: 12px;
+}
+
+.cc-ph-group {
+  border: 1px solid #eef1f5;
+  border-radius: 6px;
+  padding: 8px;
+  background: #fafbfc;
+}
+
+.cc-ph-group__head,
+.cc-ph-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.cc-ph-item .cc-opt-input:first-child {
+  flex: 0 0 190px;
+}
+
+.cc-ph-group button,
+.cc-ph-toolbar button {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #d0d3d9;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cc-ph-group button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cc-ph-add {
+  color: #193758;
 }
 </style>

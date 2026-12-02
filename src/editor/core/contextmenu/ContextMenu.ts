@@ -109,6 +109,36 @@ export class ContextMenu {
   }
 
   private _proxyContextMenuEvent = (evt: MouseEvent) => {
+    // mousedown 在已有选区/跨行列选区时会跳过右键位置更新，
+    // 导致右键菜单读到过期的 positionContext（典型表现：点在表格里却是 isTable:false）。
+    // 这里按右键坐标主动刷新位置上下文，不触碰光标与选区。
+    const target = evt.target as HTMLDivElement
+    const pageIndex = target?.dataset?.index
+    if (pageIndex) {
+      this.draw.setPageNo(Number(pageIndex))
+    }
+    const positionResult = this.position.getPositionByXY({
+      x: evt.offsetX,
+      y: evt.offsetY
+    })
+    if (~positionResult.index) {
+      this.position.setPositionContext({
+        isTable: positionResult.isTable || false,
+        isCheckbox: positionResult.isCheckbox || false,
+        isRadio: positionResult.isRadio || false,
+        isControl: positionResult.isControl || false,
+        isImage: positionResult.isImage || false,
+        isLabel: positionResult.isLabel || false,
+        isDirectHit: positionResult.isDirectHit || false,
+        index: positionResult.index,
+        trIndex: positionResult.trIndex,
+        tdIndex: positionResult.tdIndex,
+        tdId: positionResult.tdId,
+        trId: positionResult.trId,
+        tableId: positionResult.tableId,
+        tablePath: positionResult.tablePath
+      })
+    }
     this.context = this._getContext()
     const renderList = this._filterMenuList(this.contextMenuList)
     const isRegisterContextMenu = renderList.some(menu => !menu.isDivider)
@@ -156,8 +186,8 @@ export class ContextMenu {
     // 是否存在选区
     const editorHasSelection = editorTextFocus && startIndex !== endIndex
     // 是否在表格内
-    const { isTable, trIndex, tdIndex, index } =
-      this.position.getPositionContext()
+    const positionContext = this.position.getPositionContext()
+    const { isTable, trIndex, tdIndex, index } = positionContext
     let tableElement: IElement | null = null
     if (isTable) {
       const originalElementList = this.draw.getOriginalElementList()
@@ -168,6 +198,8 @@ export class ContextMenu {
         })[0]
       }
     }
+    // 受控目标 td：嵌套表格取最外层子单元格整体
+    const conditionTarget = this.position.getConditionTdByContext(positionContext)
     // 是否存在跨行/列
     const isCrossRowCol = isTable && !!crossRowCol
     // 当前元素
@@ -201,6 +233,8 @@ export class ContextMenu {
       trIndex: trIndex ?? null,
       tdIndex: tdIndex ?? null,
       tableElement,
+      conditionTd: conditionTarget?.td,
+      conditionTable: conditionTarget?.table,
       imageCanDelete,
       editable,
       options: this.options

@@ -242,4 +242,66 @@ describe('TableOperate', () => {
       expect(covered).toBeGreaterThan(names.length * variants.length * 1.5)
     }
   )
+
+  const makeMergedDraw = () => {
+    const draw = buildDraw('table')
+    const table = draw.getOriginalElementList()[1]
+    const anchor = table.trList[0].tdList[0]
+    anchor.colspan = 2
+    anchor.rowspan = 2
+    anchor.value = [{ value: 'original', size: 16 }]
+    table.trList[0].tdList = [anchor]
+    table.trList[1].tdList = []
+    return draw
+  }
+
+  it('splitTableCell 将合并单元格拆成 2×3 且数据保留在首格', () => {
+    const draw = makeMergedDraw()
+    const op = new TableOperate(draw)
+
+    op.splitTableCell({ rowCount: 2, colCount: 3 })
+
+    const table = draw.getOriginalElementList()[1]
+    const cells = [...table.trList[0].tdList, ...table.trList[1].tdList]
+    expect(table.colgroup).toHaveLength(3)
+    expect(
+      table.colgroup.reduce((sum: number, item: any) => sum + item.width, 0)
+    ).toBeCloseTo(200)
+    expect(table.trList[0].tdList).toHaveLength(3)
+    expect(table.trList[1].tdList).toHaveLength(3)
+    expect(cells[0].value[0].value).toBe('original')
+    expect(
+      cells.slice(1).every((cell: any) => cell.value[0].value !== 'original')
+    ).toBe(true)
+    expect(
+      cells.every((cell: any) => cell.rowspan === 1 && cell.colspan === 1)
+    ).toBe(true)
+  })
+
+  it('splitTableCell 行列数小于原跨度时以 rowspan/colspan 覆盖原区域', () => {
+    const draw = makeMergedDraw()
+    const op = new TableOperate(draw)
+
+    op.splitTableCell({ rowCount: 1, colCount: 2 })
+
+    const table = draw.getOriginalElementList()[1]
+    expect(table.trList).toHaveLength(2)
+    expect(table.trList[0].tdList).toHaveLength(2)
+    expect(
+      table.trList[0].tdList.every(
+        (cell: any) => cell.rowspan === 2 && cell.colspan === 1
+      )
+    ).toBe(true)
+  })
+
+  it('splitTableCell 1×1 等价于取消合并', () => {
+    const draw = makeMergedDraw()
+    const op = new TableOperate(draw)
+
+    op.splitTableCell({ rowCount: 1, colCount: 1 })
+
+    const table = draw.getOriginalElementList()[1]
+    expect(table.trList[0].tdList).toHaveLength(2)
+    expect(table.trList[1].tdList).toHaveLength(2)
+  })
 })

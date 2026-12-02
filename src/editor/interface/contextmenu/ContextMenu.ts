@@ -3,6 +3,7 @@ import { EditorZone } from '../../dataset/enum/Editor'
 import { DeepRequired } from '../Common'
 import { IEditorOption } from '../Editor'
 import { IElement } from '../Element'
+import type { ITd } from '../table/Td'
 
 export interface IContextMenuContext {
   startElement: IElement | null
@@ -25,6 +26,10 @@ export interface IContextMenuContext {
   trIndex: number | null
   tdIndex: number | null
   tableElement: IElement | null
+  /** 受控逻辑目标单元格（嵌套表格时为最外层子单元格整体） */
+  conditionTd?: ITd
+  /** 受控逻辑目标单元格所属的直接表格 */
+  conditionTable?: IElement
   options: DeepRequired<IEditorOption>
 }
 

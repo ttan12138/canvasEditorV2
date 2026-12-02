@@ -12,6 +12,7 @@ import { defaultLineBreak } from '../dataset/constant/LineBreak'
 import { defaultPageBreakOption } from '../dataset/constant/PageBreak'
 import { defaultPageNumberOption } from '../dataset/constant/PageNumber'
 import { defaultPlaceholderOption } from '../dataset/constant/Placeholder'
+import { defaultPlaceholderKeyGroups } from '../dataset/constant/PlaceholderKey'
 import { defaultRadioOption } from '../dataset/constant/Radio'
 import { defaultSeparatorOption } from '../dataset/constant/Separator'
 import { defaultTableOption } from '../dataset/constant/Table'
@@ -321,6 +322,8 @@ export function mergeOption(
     hint: hintOptions,
     spellcheck: spellcheckOptions,
     annotation: annotationOptions,
-    focusPlaceholder: focusPlaceholderOptions
+    focusPlaceholder: focusPlaceholderOptions,
+    defaultPlaceholderKeys:
+      options.defaultPlaceholderKeys ?? defaultPlaceholderKeyGroups
   }
 }

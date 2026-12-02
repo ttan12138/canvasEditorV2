@@ -1284,6 +1284,48 @@ export class CommandAdapt {
     this.tableOperate.splitHorizontalTableCell()
   }
 
+  /** 当前光标所在单元格的跨行/跨列数；用于拆分弹窗默认值（即取消合并后的行列数） */
+  public getCurrentTableCellSize(): { rowCount: number; colCount: number } | null {
+    const positionContext = this.position.getPositionContext()
+    if (!positionContext.isTable) return null
+    const originalElementList = this.draw.getOriginalElementList()
+    const element =
+      this.position.getTableElementByContext(
+        originalElementList,
+        positionContext
+      ) || originalElementList[positionContext.index!]
+    const td = element?.trList?.[positionContext.trIndex!]?.tdList?.[positionContext.tdIndex!]
+    if (!td) return null
+    const result = {
+      rowCount: td.rowspan || 1,
+      colCount: td.colspan || 1
+    }
+    console.log('[splitCellDiag] getCurrentTableCellSize', {
+      result,
+      context: {
+        isTable: positionContext.isTable,
+        index: positionContext.index,
+        trIndex: positionContext.trIndex,
+        tdIndex: positionContext.tdIndex
+      },
+      td: {
+        id: td.id,
+        rowIndex: td.rowIndex,
+        colIndex: td.colIndex,
+        rowspan: td.rowspan,
+        colspan: td.colspan
+      }
+    })
+    return result
+  }
+
+  /** 将当前单元格均匀拆分成 rowCount × colCount */
+  public splitTableCell(payload: { rowCount: number; colCount: number }) {
+    const isReadonly = this.draw.isReadonly()
+    if (isReadonly) return
+    this.tableOperate.splitTableCell(payload)
+  }
+
   public tableTdVerticalAlign(payload: VerticalAlign) {
     const isReadonly = this.draw.isReadonly()
     if (isReadonly) return
@@ -1896,14 +1938,18 @@ export class CommandAdapt {
   }
 
   /** 按当前选区生成 controller：表格场景直接读原始 table/td，避免 zip 副本丢失 trList */
-  public getConditionController(groupId: string): IConditionController {
+  public getConditionController(
+    groupId: string,
+    cachedTarget?: { table: IElement; td: ITd } | null
+  ): IConditionController {
     const range = this.draw.getRange().getRange()
     const controller: IConditionController = { groupId }
     const position = this.draw.getPosition().getPositionContext()
-    const table =
-      position.isTable && position.index !== undefined
-        ? this.draw.getOriginalElementList()[position.index]
-        : undefined
+    // 优先用右键时缓存的目标（对话框确认时 positionContext 可能已变化）
+    const target =
+      cachedTarget ?? this.draw.getPosition().getConditionTdByContext(position)
+    const table = target?.table
+    const td = target?.td
     if (range.isCrossRowCol) {
       const rowCol = this.draw.getTableParticle().getRangeRowCol()
       if (rowCol?.length) {
@@ -1920,21 +1966,12 @@ export class CommandAdapt {
         return controller
       }
     }
-    if (
-      position.isTable &&
-      position.index !== undefined &&
-      position.trIndex !== undefined &&
-      position.tdIndex !== undefined
-    ) {
-      const td =
-        table?.trList?.[position.trIndex]?.tdList?.[position.tdIndex]
-      if (table && td) {
-        if (!table.conceptId) table.conceptId = groupId
-        if (!td.conceptId) td.conceptId = groupId
-        controller.tableConceptId = table.conceptId
-        controller.tdConceptId = td.conceptId
-        return controller
-      }
+    if (table && td) {
+      if (!table.conceptId) table.conceptId = groupId
+      if (!td.conceptId) td.conceptId = groupId
+      controller.tableConceptId = table.conceptId
+      controller.tdConceptId = td.conceptId
+      return controller
     }
     const startElement = this.draw.getElementList()[range.startIndex]
     controller.controlId = startElement?.controlId
@@ -1979,7 +2016,10 @@ export class CommandAdapt {
   }
 
   /** 按当前选区/光标位置打标（表格场景使用原始单元格） */
-  public markConditionSelection(groupId: string): void {
+  public markConditionSelection(
+    groupId: string,
+    cachedTarget?: { table: IElement; td: ITd } | null
+  ): void {
     const range = this.draw.getRange().getRange()
     // 跨行/列选区：遍历选中的全部单元格，逐格打标
     if (range.isCrossRowCol) {
@@ -1999,25 +2039,18 @@ export class CommandAdapt {
       }
     }
     const position = this.draw.getPosition().getPositionContext()
-    if (
-      position.isTable &&
-      position.index !== undefined &&
-      position.trIndex !== undefined &&
-      position.tdIndex !== undefined
-    ) {
-      const table = this.draw.getOriginalElementList()[position.index]
-      const td =
-        table?.trList?.[position.trIndex]?.tdList?.[position.tdIndex]
-      if (table && td) {
-        if (!table.conceptId) table.conceptId = groupId
-        if (!td.conceptId) td.conceptId = groupId
-        this.markConditionExtension(td as unknown as IElement, groupId)
-        for (const element of td.value || []) {
-          this.markConditionExtension(element, groupId)
-        }
-        this.draw.render()
-        return
+    const target =
+      cachedTarget ?? this.draw.getPosition().getConditionTdByContext(position)
+    if (target) {
+      const { table, td } = target
+      if (!table.conceptId) table.conceptId = groupId
+      if (!td.conceptId) td.conceptId = groupId
+      this.markConditionExtension(td as unknown as IElement, groupId)
+      for (const element of td.value || []) {
+        this.markConditionExtension(element, groupId)
       }
+      this.draw.render()
+      return
     }
     const list = this.draw.getElementList()
     const start = Math.max(0, Math.min(range.startIndex, range.endIndex))

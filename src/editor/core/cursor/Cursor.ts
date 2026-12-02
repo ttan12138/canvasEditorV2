@@ -5,7 +5,7 @@ import { DeepRequired } from '../../interface/Common'
 import { ICursorOption } from '../../interface/Cursor'
 import { IEditorOption } from '../../interface/Editor'
 import { IElementPosition } from '../../interface/Element'
-import { findScrollContainer, nextTick } from '../../utils'
+import { findScrollContainer } from '../../utils'
 import { isMobile } from '../../utils/ua'
 import { Draw } from '../draw/Draw'
 import { CanvasEvent } from '../event/CanvasEvent'
@@ -102,7 +102,7 @@ export class Cursor {
     const agentCursorDom = this.cursorAgent.getAgentCursorDom()
     // 光标不聚焦时重新定位
     if (document.activeElement !== agentCursorDom) {
-      // 阻止浏览器滚动：光标代理可能位于可视范围外（如选区锚点），滚动统一由moveCursorToVisible处理
+      // 阻止浏览器自动滚动，聚焦只负责激活光标代理
       agentCursorDom.focus({ preventScroll: true })
       agentCursorDom.setSelectionRange(0, 0)
     }
@@ -164,8 +164,6 @@ export class Cursor {
       this.recoveryCursor()
       return
     }
-    // 记录旧光标位置：用于光标移动到可视范围内
-    const oldTop = this.cursorDom.style.top
     // 设置光标位置
     const isReadonly = this.draw.isReadonly()
     this.cursorDom.style.width = `${width * scale}px`
@@ -178,17 +176,6 @@ export class Cursor {
       this._setBlinkTimeout()
     } else {
       this._clearBlinkTimeout()
-    }
-    // 移动到视野范围内（仅在聚焦时）
-    if (isFocus) {
-      nextTick(() => {
-        // nexttick后执行 => 避免画布没有渲染完成造成残影
-        this.moveCursorToVisible({
-          cursorPosition: cursorPosition!,
-          direction:
-            parseInt(oldTop) > cursorTop ? MoveDirection.UP : MoveDirection.DOWN
-        })
-      })
     }
   }
 

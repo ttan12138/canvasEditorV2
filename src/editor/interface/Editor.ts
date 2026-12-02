@@ -85,6 +85,16 @@ export interface IFocusPlaceholderOption {
   isFocus?: boolean
 }
 
+export interface IDefaultPlaceholderKeyItem {
+  value: string
+  description: string
+}
+
+export interface IDefaultPlaceholderKeyGroup {
+  category: string
+  items: IDefaultPlaceholderKeyItem[]
+}
+
 export interface IEditorOption {
   mode?: EditorMode
   locale?: string
@@ -141,6 +151,8 @@ export interface IEditorOption {
   annotation?: IAnnotationStyle
   /** 需求 21：聚焦占位符配置（executeScrollToPlaceholder 无参时按此触发） */
   focusPlaceholder?: IFocusPlaceholderOption
+  /** 控件/条件配置弹窗快捷选择使用的默认占位符分组 */
+  defaultPlaceholderKeys?: IDefaultPlaceholderKeyGroup[]
   // 实验性功能（逐项默认关闭，未来可能调整或移除）
   lab?: ILabOption
   table?: ITableOption

@@ -140,6 +140,34 @@ export class Position {
     return td
   }
 
+  /**
+   * 受控逻辑作用的目标单元格。
+   * 嵌套表格（子单元格）时取 tablePath[0]，即最外层子单元格整体；
+   * 单层表格取命中的单元格。避免用最外层表格 index 配最内层 trIndex/tdIndex 错位取值。
+   */
+  public getConditionTdByContext(
+    context: IPositionContext
+  ): { table: IElement; td: ITd } | null {
+    if (!context.isTable) return null
+    const tablePath = context.tablePath?.length
+      ? context.tablePath
+      : this._getTablePathByContext(context)
+    if (!tablePath.length) return null
+    const target = tablePath.length > 1 ? 0 : tablePath.length - 1
+    let elementList = this.draw.getOriginalElementList()
+    let table: IElement | undefined
+    let td: ITd | undefined
+    for (let i = 0; i <= target; i++) {
+      const { index, trIndex, tdIndex } = tablePath[i]
+      table = elementList[index]
+      td = table?.trList?.[trIndex]?.tdList?.[tdIndex]
+      if (!table || !td) return null
+      elementList = td.value
+    }
+    if (!table || !td) return null
+    return { table, td }
+  }
+
   public buildTablePositionContext(
     context: IPositionContext,
     element: IElement,
@@ -968,6 +996,10 @@ export class Position {
             tablePosition: positionList[j]
           })
           if (tableChildPosition) return tableChildPosition
+          // 表格包围盒命中但单元格下钻失败（常见于相邻表格边界重叠）：
+          // 不能穿透并按普通元素返回该表格（isTable:false），否则真正包含该点的
+          // 后续表格永远没机会被遍历。跳过本表格继续查找。
+          continue
         }
         // 图片区域均为命中
         if (

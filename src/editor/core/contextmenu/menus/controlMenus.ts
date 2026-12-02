@@ -10,7 +10,7 @@ const {
 export const controlMenus: IRegisterContextMenu[] = [
   {
     key: EDIT,
-    name: '编辑控件',
+    name: '编辑占位符',
     when: payload => {
       return (
         !payload.isReadonly &&
