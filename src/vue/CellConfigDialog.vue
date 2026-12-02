@@ -524,8 +524,8 @@ onUnmounted(() => {
       </div>
 
       <div class="cc-row">
-        <label>名称(key)</label>
-        <input v-model="dialog.name" placeholder="子表单元格名称，见caseStudy.xml" />
+        <label>子表单占位符</label>
+        <input v-model="dialog.name" placeholder="子表单占位符" />
       </div>
 
       <div class="cc-row">
@@ -568,19 +568,19 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
-
-        <div class="cc-row">
-          <label>单元格边框</label>
-          <div class="cc-seg">
-            <label v-for="b in [TdBorder.TOP, TdBorder.RIGHT, TdBorder.BOTTOM, TdBorder.LEFT]" :key="b"
-              class="cc-border-opt">
-              <input type="checkbox" :checked="dialog.borderTypes.includes(b)"
-                @change="onBorderToggle(b, ($event.target as HTMLInputElement).checked)" />
-              {{ { top: '上', right: '右', bottom: '下', left: '左' }[b] }}
-            </label>
-          </div>
-        </div>
       </template>
+
+      <div class="cc-row">
+        <label>单元格边框</label>
+        <div class="cc-seg">
+          <label v-for="b in [TdBorder.TOP, TdBorder.RIGHT, TdBorder.BOTTOM, TdBorder.LEFT]" :key="b"
+            class="cc-border-opt">
+            <input type="checkbox" :checked="dialog.borderTypes.includes(b)"
+              @change="onBorderToggle(b, ($event.target as HTMLInputElement).checked)" />
+            {{ { top: '上', right: '右', bottom: '下', left: '左' }[b] }}
+          </label>
+        </div>
+      </div>
 
       <div class="cc-block" v-if="dialog.hasChild">
         <div class="cc-block__title">子表结构</div>
