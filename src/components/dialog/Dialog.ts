@@ -717,62 +717,102 @@ export class Dialog {
       }
       this.menuCleanups.push(removeDocListener)
 
+      let searchInput: HTMLInputElement | null = null
+
       const renderMenu = () => {
         menu.replaceChildren()
-        const groups: {
-          label: string
-          options: { label: string; value: string; group?: string }[]
-        }[] = []
-        for (const item of option.options ?? []) {
-          const groupName = item.group || ''
-          let group = groups.find(g => g.label === groupName)
-          if (!group) {
-            group = { label: groupName, options: [] }
-            groups.push(group)
+        const search = document.createElement('input')
+        search.type = 'text'
+        search.className = 'ccc-dialog-script__search'
+        search.placeholder = '搜索占位符或描述'
+        search.setAttribute('aria-label', '搜索占位符或描述')
+        searchInput = search
+        const list = document.createElement('div')
+        list.className = 'ccc-dialog-script__list'
+
+        const renderOptions = (
+          container: HTMLDivElement,
+          keyword: string
+        ) => {
+          container.replaceChildren()
+          const normalized = keyword.trim().toLowerCase()
+          // label 为「占位符（描述）」，配合 value 同时覆盖占位符与描述检索
+          const filtered = (option.options ?? []).filter(
+            item =>
+              !normalized ||
+              item.value.toLowerCase().includes(normalized) ||
+              item.label.toLowerCase().includes(normalized)
+          )
+          if (!filtered.length) {
+            const empty = document.createElement('div')
+            empty.className = 'ccc-dialog-script__empty'
+            empty.textContent = '无匹配的占位符'
+            container.append(empty)
+            return
           }
-          group.options.push(item)
-        }
-        for (const group of groups) {
-          const groupEl = document.createElement('div')
-          groupEl.classList.add('ccc-dialog-script__group')
-          if (group.label) {
-            const title = document.createElement('div')
-            title.classList.add('ccc-dialog-script__group-title')
-            title.textContent = group.label
-            groupEl.append(title)
-          }
-          for (const template of group.options) {
-            const item = document.createElement('button')
-            item.type = 'button'
-            item.className = 'ccc-dialog-script__option'
-            item.title = template.value
-            const label = document.createElement('span')
-            label.textContent = template.label
-            const code = document.createElement('code')
-            code.textContent = template.value
-            item.append(label, code)
-            item.onclick = () => {
-              const current = textInput.value.trim()
-              if (option.keyPickerMode === 'appendList') {
-                if (!current) {
-                  textInput.value = template.value
-                } else if (/,\s*$/.test(current)) {
-                  textInput.value = `${current} ${template.value}`
-                } else {
-                  textInput.value = `${current}, ${template.value}`
-                }
-              } else {
-                textInput.value = template.value
-              }
-              textInput.dispatchEvent(new Event('input', { bubbles: true }))
-              textInput.dispatchEvent(new Event('change', { bubbles: true }))
-              closeMenu()
-              textInput.focus()
+          const groups: {
+            label: string
+            options: { label: string; value: string; group?: string }[]
+          }[] = []
+          for (const item of filtered) {
+            const groupName = item.group || ''
+            let group = groups.find(g => g.label === groupName)
+            if (!group) {
+              group = { label: groupName, options: [] }
+              groups.push(group)
             }
-            groupEl.append(item)
+            group.options.push(item)
           }
-          menu.append(groupEl)
+          for (const group of groups) {
+            const groupEl = document.createElement('div')
+            groupEl.classList.add('ccc-dialog-script__group')
+            if (group.label) {
+              const title = document.createElement('div')
+              title.classList.add('ccc-dialog-script__group-title')
+              title.textContent = group.label
+              groupEl.append(title)
+            }
+            for (const template of group.options) {
+              const item = document.createElement('button')
+              item.type = 'button'
+              item.className = 'ccc-dialog-script__option'
+              item.title = template.value
+              const label = document.createElement('span')
+              label.textContent = template.label
+              const code = document.createElement('code')
+              code.textContent = template.value
+              item.append(label, code)
+              item.onclick = () => {
+                const current = textInput.value.trim()
+                if (option.keyPickerMode === 'appendList') {
+                  if (!current) {
+                    textInput.value = template.value
+                  } else if (/,\s*$/.test(current)) {
+                    textInput.value = `${current} ${template.value}`
+                  } else {
+                    textInput.value = `${current}, ${template.value}`
+                  }
+                } else {
+                  textInput.value = template.value
+                }
+                textInput.dispatchEvent(
+                  new Event('input', { bubbles: true })
+                )
+                textInput.dispatchEvent(
+                  new Event('change', { bubbles: true })
+                )
+                closeMenu()
+                textInput.focus()
+              }
+              groupEl.append(item)
+            }
+            container.append(groupEl)
+          }
         }
+
+        search.oninput = () => renderOptions(list, search.value)
+        menu.append(search, list)
+        renderOptions(list, '')
       }
 
       addButton.onclick = event => {
@@ -783,6 +823,7 @@ export class Dialog {
         }
         renderMenu()
         menu.style.display = ''
+        searchInput?.focus()
         document.addEventListener('mousedown', onDocMouseDown)
       }
 
