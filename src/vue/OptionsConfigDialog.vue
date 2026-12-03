@@ -72,6 +72,7 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'table.defaultBorderColor', label: '默认边框色', type: 'color' },
       { path: 'table.defaultTrMinHeight', label: '行最小高度', type: 'number', min: 1 },
       { path: 'table.defaultColMinWidth', label: '列最小宽度', type: 'number', min: 1 },
+      { path: 'table.cellSelectZone', label: '单元格选中热区宽度(px)', type: 'number', min: 0, desc: '点击单元格左边缘该宽度内仅选中单元格；拖动则多选。用于单元格级宽高单独调整' },
       { path: 'table.blockMargin', label: '块底部间距(px,未缩放)', type: 'number', min: 0 },
       { path: 'table.overflow', label: '超出滚动', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] }
     ]

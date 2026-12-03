@@ -15,6 +15,10 @@ import {
 } from '../../../utils/element'
 import { CanvasEvent } from '../CanvasEvent'
 import { applyControlImageSort } from './controlImageDrag'
+import {
+  resetCellSelectCursor,
+  updateCellSelectCursor
+} from './cellSelectZone'
 
 type IDragElement = IElement & { dragId: string }
 
@@ -87,6 +91,14 @@ function moveImgPosition(
 }
 
 export function mouseup(evt: MouseEvent, host: CanvasEvent) {
+  // 需求 2.1：单元格级选中拖拽结束
+  if (host.cellSelectDrag) {
+    host.cellSelectDrag = null
+    host.isAllowSelection = false
+    updateCellSelectCursor(evt, host.getDraw())
+    return
+  }
+  resetCellSelectCursor(host.getDraw())
   // 需求 4.1：控件内图片拖拽排序（只读/表单模式）
   if (host.controlImageDrag) {
     applyControlImageSort(evt, host)

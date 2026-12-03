@@ -54,6 +54,10 @@ export interface ITd {
   disabled?: boolean // 内容不可编辑
   deletable?: boolean // 内容不可删除
   hint?: string // 单元格悬浮提示文案：鼠标移入单元格内任意元素时展示
+  /** 子表（buildChildTableElement 生成）的单元格标记，用于诊断与溢出裁剪 */
+  isChildTableCell?: boolean
+  /** 关闭自动换行时裁剪溢出文本，避免与相邻单元格重叠 */
+  clipOverflow?: boolean
 }
 
 /** 需求 8.4：右键对话框保存单元格联动/子表配置 */

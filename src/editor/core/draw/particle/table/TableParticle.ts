@@ -805,26 +805,9 @@ export class TableParticle {
     const { scale, rangeAlpha, rangeColor } = this.options
     const { type, trList } = element
     if (!trList || type !== ElementType.TABLE) return
-    const {
-      isCrossRowCol,
-      tableId,
-      startTdIndex,
-      endTdIndex,
-      startTrIndex,
-      endTrIndex
-    } = this.range.getRange()
-    // 存在跨行/列
-    if (!isCrossRowCol || tableId !== element.id) return
-    let startTd = trList[startTrIndex!].tdList[startTdIndex!]
-    let endTd = trList[endTrIndex!].tdList[endTdIndex!]
-    // 交换起始位置
-    if (startTd.x! > endTd.x! || startTd.y! > endTd.y!) {
-      ;[startTd, endTd] = [endTd, startTd]
-    }
-    const startColIndex = startTd.colIndex!
-    const endColIndex = endTd.colIndex! + (endTd.colspan - 1)
-    const startRowIndex = startTd.rowIndex!
-    const endRowIndex = endTd.rowIndex! + (endTd.rowspan - 1)
+    const bounds = this._getSelectionBounds(element)
+    if (!bounds) return
+    const { startColIndex, endColIndex, startRowIndex, endRowIndex } = bounds
     ctx.save()
     // 仅绘制片段范围内的单元格（回显表头不绘制选区）
     const drawTdList = this._getDrawTdList(element, fragment)
@@ -847,6 +830,57 @@ export class TableParticle {
       }
     }
     ctx.restore()
+  }
+
+  /** 计算选区（单元格级选中或跨行列文本选区）的行列包围盒 */
+  private _getSelectionBounds(element: IElement): {
+    startColIndex: number
+    endColIndex: number
+    startRowIndex: number
+    endRowIndex: number
+  } | null {
+    const trList = element.trList!
+    // 优先单元格级选中区域（2.1）
+    const cellSelection = this.range.getCellSelection()
+    if (cellSelection && cellSelection.tableId === element.id) {
+      const { startTrIndex, startTdIndex, endTrIndex, endTdIndex } =
+        cellSelection
+      const startTd = trList[startTrIndex]?.tdList[startTdIndex]
+      const endTd = trList[endTrIndex]?.tdList[endTdIndex]
+      if (!startTd || !endTd) return null
+      let s = startTd
+      let e = endTd
+      if (s.x! > e.x! || s.y! > e.y!) {
+        ;[s, e] = [e, s]
+      }
+      return {
+        startColIndex: s.colIndex!,
+        endColIndex: e.colIndex! + (e.colspan || 1) - 1,
+        startRowIndex: s.rowIndex!,
+        endRowIndex: e.rowIndex! + (e.rowspan || 1) - 1
+      }
+    }
+    // 跨行列文本选区
+    const {
+      isCrossRowCol,
+      tableId,
+      startTdIndex,
+      endTdIndex,
+      startTrIndex,
+      endTrIndex
+    } = this.range.getRange()
+    if (!isCrossRowCol || tableId !== element.id) return null
+    let startTd = trList[startTrIndex!].tdList[startTdIndex!]
+    let endTd = trList[endTrIndex!].tdList[endTdIndex!]
+    if (startTd.x! > endTd.x! || startTd.y! > endTd.y!) {
+      ;[startTd, endTd] = [endTd, startTd]
+    }
+    return {
+      startColIndex: startTd.colIndex!,
+      endColIndex: endTd.colIndex! + (endTd.colspan || 1) - 1,
+      startRowIndex: startTd.rowIndex!,
+      endRowIndex: endTd.rowIndex! + (endTd.rowspan || 1) - 1
+    }
   }
 
   public setConditionOverlay(overlay: IConditionTableOverlay | null): void {

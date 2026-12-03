@@ -9,6 +9,10 @@ export interface ITableOption {
   defaultTrMinHeight?: number
   defaultColMinWidth?: number
   defaultBorderColor?: string
+  /** 单元格左侧边缘「仅选中」热区宽度（px，未缩放）。
+   *  点击落在单元格左边缘该宽度内时仅选中当前单元格，拖动则从起始单元格
+   *  向鼠标位置扩展多选；用于触发单元格级宽高单独调整。默认 5。 */
+  cellSelectZone?: number
   overflow?: boolean
   /** 表格作为块元素时，与后续内容之间的垂直间距（px，未缩放）。
    *  作用于「表格底部 → 下一段落/文档末尾」的留白；表格顶部始终紧贴上一行。

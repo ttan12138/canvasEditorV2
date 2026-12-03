@@ -14,6 +14,15 @@ export interface IRange {
   zone?: EditorZone
 }
 
+/** 单元格级选中区域（2.1）：独立于文本选区，用于单元格宽高单独调整 */
+export interface ICellSelection {
+  tableId: string
+  startTrIndex: number
+  startTdIndex: number
+  endTrIndex: number
+  endTdIndex: number
+}
+
 export type RangeRowArray = Map<number, number[]>
 
 export type RangeRowMap = Map<number, Set<number>>

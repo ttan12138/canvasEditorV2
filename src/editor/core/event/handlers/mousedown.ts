@@ -72,6 +72,8 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   const position = draw.getPosition()
   // 存在选区时忽略右键点击
   const range = rangeManager.getRange()
+  // 需求 2.1：任何新点击默认清除单元格级选中（命中热区时重新设置）
+  rangeManager.setCellSelection(null)
   if (
     evt.button === MouseEventButton.RIGHT &&
     (range.isCrossRowCol || !rangeManager.getIsCollapsed())
@@ -166,6 +168,52 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
       eventBus.emit('cellPlaceholderClick', { tdId: targetTd.id! })
     }
     return
+  }
+  // 需求 2.1：点击落在单元格左边缘热区内时，仅选中当前单元格（进入单元格级选中），
+  // 按下后拖动则从起始单元格向鼠标位置扩展多选（见 mousemove）
+  if (
+    evt.button === MouseEventButton.LEFT &&
+    isTable &&
+    draw.getMode() === EditorMode.EDIT &&
+    !draw.isReadonly()
+  ) {
+    const scale = draw.getOptions().scale || 1
+    const td = draw.getTd()
+    const positionContext = position.getPositionContext()
+    const tablePosition = position.getTableElementPositionByContext(
+      draw.getOriginalElementList(),
+      position.getOriginalPositionList(),
+      positionContext
+    )
+    if (td?.x !== undefined && tablePosition) {
+      const cellLeftX = tablePosition.coordinate.leftTop[0] + td.x * scale
+      const zone = (draw.getOptions().table.cellSelectZone ?? 5) * scale
+      if (evt.offsetX >= cellLeftX && evt.offsetX <= cellLeftX + zone) {
+        host.cellSelectDrag = {
+          tableId: tableId!,
+          startTrIndex: trIndex!,
+          startTdIndex: tdIndex!
+        }
+        draw.setMouseCursor('cell')
+        rangeManager.setRange(0, 0, tableId, tdIndex, tdIndex, trIndex, trIndex)
+        rangeManager.setCellSelection({
+          tableId: tableId!,
+          startTrIndex: trIndex!,
+          startTdIndex: tdIndex!,
+          endTrIndex: trIndex!,
+          endTdIndex: tdIndex!
+        })
+        draw.render({
+          isCompute: false,
+          isSubmitHistory: false,
+          isSetCursor: false
+        })
+        // 重新渲染表格工具（单元格级模式显示左边缘手柄）
+        draw.getTableTool().dispose()
+        draw.getTableTool().render()
+        return
+      }
+    }
   }
   // 需求7.3：表单模式下，点击单元格内控件区域时光标定位策略：
   // - 直接命中内容文字（VALUE/PLACEHOLDER）：不劫持，光标停在点击处

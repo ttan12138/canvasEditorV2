@@ -42,6 +42,12 @@ export class CanvasEvent {
   public cachePositionList: IElementPosition[] | null
   public cachePositionContext: IPositionContext | null
   public mouseDownStartPosition: ICurrentPosition | null
+  /** 需求 2.1：单元格级选中拖拽状态（左边缘热区按下后拖动多选） */
+  public cellSelectDrag: {
+    tableId: string
+    startTrIndex: number
+    startTdIndex: number
+  } | null
   /** 需求 4.1/4.5：控件内图片拖拽状态（mousedown 记录源序位，mouseup 消费交换/排序） */
   public controlImageDrag: {
     controlId: string
@@ -75,6 +81,7 @@ export class CanvasEvent {
     this.cachePositionList = null
     this.cachePositionContext = null
     this.mouseDownStartPosition = null
+    this.cellSelectDrag = null
     this.controlImageDrag = null
   }
 

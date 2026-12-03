@@ -13,6 +13,12 @@ import {
   formatElementList
 } from '../../../../utils/element'
 import {
+  boundariesToColgroup,
+  collectBorderNeighbors,
+  collectTableXBoundaries,
+  computeBorderMovableRange,
+  findBoundaryIndex,
+  IBorderNeighbors,
   scaleColgroupToWidth,
   shrinkColgroupToWidth
 } from '../../../../utils/table'
@@ -295,6 +301,299 @@ export class TableOperate {
         }
       }
     }
+  }
+
+  /**
+   * 重建表格网格（需求 1.3 / 2.4）：
+   * 收集每行单元格水平边界的并集作为新列边界，据此重推 colgroup 宽度；
+   * 再逐行按单元格覆盖的列区间推断 colspan/colIndex，空洞处补占位单元格，
+   * 保证每行连续，得到最新表格。
+   */
+  public rebuildTableGrid(element: IElement) {
+    const trList = element.trList
+    if (!trList?.length) return
+    const tableWidth =
+      element.width ??
+      (element.colgroup || []).reduce((pre, cur) => pre + cur.width, 0)
+    const boundaries = collectTableXBoundaries(trList, tableWidth)
+    const newColgroup = boundariesToColgroup(boundaries)
+    const rowCount = trList.length
+    const colCount = newColgroup.length
+    if (!colCount) return
+    // 1. 依据当前 x/width 推断每个单元格的 colIndex / colspan
+    const allTds: ITd[] = []
+    for (let r = 0; r < rowCount; r++) {
+      for (const td of trList[r].tdList) {
+        const left = td.x ?? 0
+        const right = left + (td.width ?? 0)
+        td.colIndex = findBoundaryIndex(boundaries, left)
+        td.colspan = Math.max(
+          1,
+          findBoundaryIndex(boundaries, right) - td.colIndex
+        )
+        allTds.push(td)
+      }
+    }
+    // 2. 网格占位（行 × 列），用于检测并补齐空洞
+    const grid: (ITd | null)[][] = Array.from({ length: rowCount }, () =>
+      Array.from({ length: colCount }, () => null)
+    )
+    for (const td of allTds) {
+      const r = td.rowIndex ?? 0
+      const c = td.colIndex ?? 0
+      const rs = Math.max(1, td.rowspan || 1)
+      const cs = Math.max(1, td.colspan || 1)
+      for (let rr = r; rr < Math.min(rowCount, r + rs); rr++) {
+        for (let cc = c; cc < Math.min(colCount, c + cs); cc++) {
+          grid[rr][cc] = td
+        }
+      }
+    }
+    // 3. 补空洞为占位单元格
+    for (let r = 0; r < rowCount; r++) {
+      for (let c = 0; c < colCount; c++) {
+        if (grid[r][c]) continue
+        const tdId = getUUID()
+        grid[r][c] = {
+          id: tdId,
+          rowspan: 1,
+          colspan: 1,
+          value: [
+            {
+              value: ZERO,
+              size: 16,
+              tableId: element.id,
+              trId: trList[r].id,
+              tdId
+            }
+          ],
+          rowIndex: r,
+          colIndex: c
+        }
+      }
+    }
+    // 4. 重建每行 tdList（按列序、去重；跨行单元格仅保留在起始行）
+    for (let r = 0; r < rowCount; r++) {
+      const tr = trList[r]
+      const tdList: ITd[] = []
+      const used = new Set<ITd>()
+      for (let c = 0; c < colCount; c++) {
+        const td = grid[r][c]
+        if (!td || used.has(td) || (td.rowIndex ?? 0) !== r) continue
+        used.add(td)
+        tdList.push(td)
+      }
+      tr.tdList = tdList
+      tdList.forEach((td, d) => {
+        td.trIndex = r
+        td.tdIndex = d
+        for (const item of td.value || []) {
+          item.tableId = element.id
+          item.trId = tr.id
+          item.tdId = td.id
+        }
+      })
+    }
+    element.colgroup = newColgroup
+    // 5. 重算行列信息
+    this.tableParticle.computeRowColInfo(element)
+  }
+
+  /**
+   * 列边框联动调整（需求 1.x / 2.x）。
+   * @param element 目标表格
+   * @param x1 被拖拽边框原始位置（未缩放）
+   * @param targetX1 目标位置（未缩放）
+   * @param cellMode 单元格级模式：仅影响选中单元格
+   */
+  public resizeTableColumn(
+    element: IElement,
+    x1: number,
+    targetX1: number,
+    cellMode: boolean
+  ) {
+    if (element.type !== ElementType.TABLE) return
+    const trList = element.trList
+    if (!trList?.length) return
+    // 确保 x/width 最新
+    this.tableParticle.computeRowColInfo(element)
+    const minWidth = this.options.table.defaultColMinWidth
+    if (Math.abs(targetX1 - x1) < 0.01) return
+
+    // 收集所有行中 x1 两侧的相邻单元格（共享边界）
+    const allNeighbors = collectBorderNeighbors(trList, x1)
+    if (!allNeighbors.length) return
+
+    let neighbors = allNeighbors
+    if (cellMode) {
+      const selectedSet = this.getSelectedCellSet(element)
+      if (!selectedSet.size) return
+      // 只保留「选中单元格所在的行」，实现仅影响选中区域（不波及其他行）
+      neighbors = allNeighbors.filter(
+        n =>
+          n.leftTds.some(td => selectedSet.has(td)) ||
+          n.rightTds.some(td => selectedSet.has(td))
+      )
+      if (!neighbors.length) return
+      // 合法性校验（问题3）：边框一侧是合并单元格时，其在该边上的
+      // 每一段都必须处于选中范围，否则拖动无效
+      if (
+        this.isCellModeBorderInvalid(
+          element,
+          allNeighbors,
+          neighbors,
+          selectedSet
+        )
+      ) {
+        return
+      }
+    }
+
+    // 共享边界移动：左侧单元格右边界移动，右侧单元格左边界跟随
+    const moveTds: { td: ITd; isLeft: boolean }[] = []
+    for (const n of neighbors) {
+      for (const td of n.leftTds) moveTds.push({ td, isLeft: true })
+      for (const td of n.rightTds) moveTds.push({ td, isLeft: false })
+    }
+    const [minX, maxX] = computeBorderMovableRange(neighbors, minWidth)
+    const newX1 = Math.min(Math.max(targetX1, minX), maxX)
+    const moveDelta = newX1 - x1
+    if (Math.abs(moveDelta) < 0.01) return
+
+    // 应用移动
+    for (const { td, isLeft } of moveTds) {
+      if (isLeft) {
+        td.width = (td.width ?? 0) + moveDelta
+      } else {
+        td.x = (td.x ?? 0) + moveDelta
+        td.width = (td.width ?? 0) - moveDelta
+      }
+    }
+
+    // 重建网格（1.3 / 2.4）
+    this.rebuildTableGrid(element)
+    this.draw.render({ isSetCursor: false })
+  }
+
+  /**
+   * 判断单元格级模式下拖动 x1 是否非法（问题3）：
+   * x1 一侧存在 rowspan>1 的合并单元格且其跨越行与受影响行有交集时，
+   * 必须该合并单元格在 x1 这一边上的所有段都被选中，才允许调整。
+   */
+  private isCellModeBorderInvalid(
+    element: IElement,
+    allNeighbors: IBorderNeighbors[],
+    affectedNeighbors: IBorderNeighbors[],
+    selectedSet: Set<ITd>
+  ): boolean {
+    const bounds = this.getSelectedCellBounds(element)
+    if (!bounds) return true
+    const affectedRows = new Set<number>()
+    for (const n of affectedNeighbors) {
+      for (const td of [...n.leftTds, ...n.rightTds]) {
+        if (td.rowIndex !== undefined) affectedRows.add(td.rowIndex)
+      }
+    }
+    for (const n of allNeighbors) {
+      for (const td of [...n.leftTds, ...n.rightTds]) {
+        if ((td.rowspan ?? 1) <= 1) continue
+        const startRow = td.rowIndex ?? 0
+        const endRow = startRow + (td.rowspan ?? 1) - 1
+        const overlaps = [...affectedRows].some(
+          r => r >= startRow && r <= endRow
+        )
+        if (!overlaps) continue
+        if (!selectedSet.has(td)) return true
+        // 合并单元格在该边界上的列：作为左侧单元格取末列，作为右侧单元格取首列
+        const isLeftSide = n.leftTds.includes(td)
+        const edgeCol = isLeftSide
+          ? (td.colIndex ?? 0) + (td.colspan ?? 1) - 1
+          : (td.colIndex ?? 0)
+        // 所有跨行段与边界列都必须落在选中范围内
+        const isEdgeFullySelected =
+          bounds.startRowIndex <= startRow &&
+          bounds.endRowIndex >= endRow &&
+          bounds.startColIndex <= edgeCol &&
+          bounds.endColIndex >= edgeCol
+        if (!isEdgeFullySelected) return true
+      }
+    }
+    return false
+  }
+
+  /** 获取当前单元格级选中区域（2.1）的单元格列表 */
+  public getSelectedCellTdList(element: IElement): ITd[] {
+    return [...this.getSelectedCellSet(element)]
+  }
+
+  /** 计算选中区域（单元格级优先，回退跨行列文本选区）的行列包围盒 */
+  private getSelectedCellBounds(element: IElement): {
+    startColIndex: number
+    endColIndex: number
+    startRowIndex: number
+    endRowIndex: number
+  } | null {
+    const trList = element.trList!
+    const collect = (startTd: ITd, endTd: ITd) => {
+      let s = startTd
+      let e = endTd
+      if ((s.x ?? 0) > (e.x ?? 0) || (s.y ?? 0) > (e.y ?? 0)) {
+        ;[s, e] = [e, s]
+      }
+      return {
+        startColIndex: s.colIndex ?? 0,
+        endColIndex: (e.colIndex ?? 0) + (e.colspan || 1) - 1,
+        startRowIndex: s.rowIndex ?? 0,
+        endRowIndex: (e.rowIndex ?? 0) + (e.rowspan || 1) - 1
+      }
+    }
+    // 优先单元格级选中（2.1）
+    const cellSelection = this.range.getCellSelection()
+    if (cellSelection && cellSelection.tableId === element.id) {
+      const { startTrIndex, startTdIndex, endTrIndex, endTdIndex } =
+        cellSelection
+      const startTd = trList[startTrIndex]?.tdList[startTdIndex]
+      const endTd = trList[endTrIndex]?.tdList[endTdIndex]
+      return startTd && endTd ? collect(startTd, endTd) : null
+    }
+    // 回退：跨行列文本选区
+    const {
+      isCrossRowCol,
+      tableId,
+      startTdIndex,
+      endTdIndex,
+      startTrIndex,
+      endTrIndex
+    } = this.range.getRange()
+    if (isCrossRowCol && tableId === element.id) {
+      const startTd = trList[startTrIndex!]?.tdList[startTdIndex!]
+      const endTd = trList[endTrIndex!]?.tdList[endTdIndex!]
+      return startTd && endTd ? collect(startTd, endTd) : null
+    }
+    return null
+  }
+
+  /** 获取当前单元格级选中区域（优先 2.1 选区，回退跨行列文本选区）的单元格集合 */
+  private getSelectedCellSet(element: IElement): Set<ITd> {
+    const trList = element.trList!
+    const result = new Set<ITd>()
+    const bounds = this.getSelectedCellBounds(element)
+    if (!bounds) return result
+    for (const tr of trList) {
+      for (const td of tr.tdList) {
+        const c = td.colIndex ?? 0
+        const r = td.rowIndex ?? 0
+        if (
+          c >= bounds.startColIndex &&
+          c <= bounds.endColIndex &&
+          r >= bounds.startRowIndex &&
+          r <= bounds.endRowIndex
+        ) {
+          result.add(td)
+        }
+      }
+    }
+    return result
   }
 
   public insertTableLeftCol() {

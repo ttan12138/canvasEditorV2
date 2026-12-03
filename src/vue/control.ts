@@ -11,6 +11,7 @@ import type { IPadding } from '../editor/interface/Common'
 import {
   ControlType,
   ElementType,
+  RowFlex,
   VerticalAlign,
   TdBorder,
   splitText
@@ -98,7 +99,24 @@ export interface ISetCellConfigPayload {
   show?: boolean
   hasChild?: boolean
   childTables?: {
-    header: { key: string; name?: string; width: number; height?: number }[]
+    header: {
+      key: string
+      name?: string
+      width: number
+      height?: number
+      verticalAlign?: VerticalAlign
+      borderTypes?: TdBorder[]
+      horizontalAlign?: RowFlex
+      headerVerticalAlign?: VerticalAlign
+      headerBorderTypes?: TdBorder[]
+      headerHorizontalAlign?: RowFlex
+      fontFamily?: string
+      fontSize?: number
+      headerFontFamily?: string
+      headerFontSize?: number
+      wrap?: boolean
+      headerWrap?: boolean
+    }[]
     rowHeight?: number
   }
   name?: string

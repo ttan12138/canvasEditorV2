@@ -10,6 +10,7 @@ import { IElement } from '../../interface/Element'
 import { EventBusMap } from '../../interface/EventBus'
 import { IRangeStyle } from '../../interface/Listener'
 import {
+  ICellSelection,
   IRange,
   IRangeElementStyle,
   IRangeParagraphInfo,
@@ -32,6 +33,8 @@ export class RangeManager {
   private position: Position
   private historyManager: HistoryManager
   private defaultStyle: IRangeElementStyle | null
+  /** 单元格级选中区域（2.1），独立于文本选区 */
+  private cellSelection: ICellSelection | null
 
   constructor(draw: Draw) {
     this.draw = draw
@@ -45,10 +48,21 @@ export class RangeManager {
       endIndex: -1
     }
     this.defaultStyle = null
+    this.cellSelection = null
   }
 
   public getRange(): IRange {
     return this.range
+  }
+
+  /** 获取单元格级选中区域（2.1），无则返回 null */
+  public getCellSelection(): ICellSelection | null {
+    return this.cellSelection
+  }
+
+  /** 设置单元格级选中区域（2.1） */
+  public setCellSelection(selection: ICellSelection | null) {
+    this.cellSelection = selection
   }
 
   public clearRange() {

@@ -21,12 +21,24 @@ export interface IChildTableCol {
   borderTypes?: TdBorder[]
   /** 需求 8.6：列表内容——水平对齐 */
   horizontalAlign?: RowFlex
+  /** 列表内容——字体（缺省用引擎默认字体） */
+  fontFamily?: string
+  /** 列表内容——字号（缺省用引擎默认字号） */
+  fontSize?: number
   /** 需求 8.6：表头——垂直对齐（可与列表内容分别设置） */
   headerVerticalAlign?: VerticalAlign
   /** 需求 8.6：表头——单元格边框（四边可选） */
   headerBorderTypes?: TdBorder[]
   /** 需求 8.6：表头——水平对齐 */
   headerHorizontalAlign?: RowFlex
+  /** 表头——字体（缺省用引擎默认字体） */
+  headerFontFamily?: string
+  /** 表头——字号（缺省用引擎默认字号） */
+  headerFontSize?: number
+  /** 列表内容——是否自动换行（缺省 true） */
+  wrap?: boolean
+  /** 表头——是否自动换行（缺省 true） */
+  headerWrap?: boolean
 }
 
 export interface IChildTable {

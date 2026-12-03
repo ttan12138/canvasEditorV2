@@ -4,6 +4,7 @@ import { EditorMode } from '../../../../dataset/enum/Editor'
 import { TableOrder } from '../../../../dataset/enum/table/TableTool'
 import { DeepRequired } from '../../../../interface/Common'
 import { IEditorOption } from '../../../../interface/Editor'
+import type { ITd } from '../../../../interface/table/Td'
 import { Position } from '../../../position/Position'
 import { RangeManager } from '../../../range/RangeManager'
 import { Draw } from '../../Draw'
@@ -14,6 +15,10 @@ interface IAnchorMouseDown {
   index: number
   element: IElement
   isLeftStartBorder?: boolean
+  /** 拖拽边框位置（文档单位，未缩放） */
+  x1?: number
+  /** 是否单元格级模式（仅影响选中单元格） */
+  cellMode?: boolean
 }
 
 export class TableTool {
@@ -376,6 +381,10 @@ export class TableTool {
     const fragmentTdList = fragment
       ? this.draw.getTableParticle().getFragmentTdList(element, fragment)
       : trList!.flatMap(tr => tr.tdList)
+    // 单元格级选中区域（2.1）：用于渲染左边缘手柄与单元格级宽高调整
+    const selectedTdSet = new Set<ITd>(
+      this.draw.getTableOperate().getSelectedCellTdList(element)
+    )
     for (const td of fragmentTdList) {
       // 单元格在片段内的可见窗口（跨行合并/行内拆分按窗口裁剪）
       let tdHeight = td.height!
@@ -415,16 +424,38 @@ export class TableTool {
       colBorder.style.left = `${
         (td.x! + td.width!) * scale - this.BORDER_VALUE / 2
       }px`
-      // 列高度拖拽开始
+      // 列宽度拖拽开始（colgroup 联动 / 单元格级）
       colBorder.onmousedown = evt => {
         this._mousedown({
           evt,
           element,
           index: td.colIndex! + td.colspan - 1,
+          x1: td.x! + td.width!,
+          cellMode: selectedTdSet.has(td),
           order: TableOrder.COL
         })
       }
       borderContainer.appendChild(colBorder)
+      // 单元格级模式：选中单元格的左边缘手柄（2.2 仅影响选中单元格）
+      if (selectedTdSet.has(td)) {
+        const leftBorder = document.createElement('div')
+        leftBorder.classList.add(`${EDITOR_PREFIX}-table-tool__border__col`)
+        leftBorder.style.width = `${this.BORDER_VALUE}px`
+        leftBorder.style.height = `${tdHeight * scale}px`
+        leftBorder.style.top = `${td.y! * scale + tdOffsetY}px`
+        leftBorder.style.left = `${td.x! * scale - this.BORDER_VALUE / 2}px`
+        leftBorder.onmousedown = evt => {
+          this._mousedown({
+            evt,
+            element,
+            index: td.colIndex!,
+            x1: td.x!,
+            cellMode: true,
+            order: TableOrder.COL
+          })
+        }
+        borderContainer.appendChild(leftBorder)
+      }
       // 首列开头拖拽（配置表格可以超出正文区域宽度时）
       if (overflow && td.colIndex === 0) {
         const colBorder = document.createElement('div')
@@ -463,7 +494,8 @@ export class TableTool {
   }
 
   private _mousedown(payload: IAnchorMouseDown) {
-    const { evt, index, order, element, isLeftStartBorder } = payload
+    const { evt, index, order, element, isLeftStartBorder, x1, cellMode } =
+      payload
     this.canvas = this.draw.getPage()
     const {
       scale,
@@ -547,8 +579,16 @@ export class TableTool {
               element.width! -= moveDx
               element.translateX = (element.translateX || 0) + moveDx
               isChangeSize = true
+            } else if (
+              x1 !== undefined &&
+              x1 < (element.width ?? 0) - 0.5
+            ) {
+              // 内部边框：基于 colgroup 的联动调整（1.x）或单元格级调整（2.x）
+              this.draw
+                .getTableOperate()
+                .resizeTableColumn(element, x1, x1 + moveDx, !!cellMode)
             } else {
-              // 宽度分配
+              // 宽度分配（含最后一列表格总宽变化）
               const innerWidth = this.draw.getOriginalInnerWidth()
               const curColWidth = colgroup[index].width
               // 最小移动距离计算-如果向左移动：使单元格小于最小宽度，则减少移动量

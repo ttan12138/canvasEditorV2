@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import type Editor from '../editor'
-import { RowFlex, VerticalAlign, TdBorder } from '../editor'
+import { RowFlex, VerticalAlign, TdBorder, splitText } from '../editor'
 import type { IPositionContext } from '../editor/interface/Position'
 import type { ITableCellInfo, ISetCellConfigPayload } from './control'
 import { defaultTableOption } from '../editor/dataset/constant/Table'
@@ -45,6 +45,12 @@ const dialog = reactive({
     headerVerticalAlign?: VerticalAlign
     headerBorderTypes?: TdBorder[]
     headerHorizontalAlign?: RowFlex
+    fontFamily?: string
+    fontSize?: number
+    headerFontFamily?: string
+    headerFontSize?: number
+    wrap?: boolean
+    headerWrap?: boolean
   }[],
   rowHeight: 26,
   cellWidth: 0,
@@ -143,7 +149,13 @@ const openCellDialog = (tdId?: string) => {
     horizontalAlign: h.horizontalAlign,
     headerVerticalAlign: h.headerVerticalAlign,
     headerBorderTypes: h.headerBorderTypes ? [...h.headerBorderTypes] : [TdBorder.TOP, TdBorder.RIGHT, TdBorder.BOTTOM, TdBorder.LEFT],
-    headerHorizontalAlign: h.headerHorizontalAlign
+    headerHorizontalAlign: h.headerHorizontalAlign,
+    fontFamily: h.fontFamily,
+    fontSize: h.fontSize,
+    headerFontFamily: h.headerFontFamily,
+    headerFontSize: h.headerFontSize,
+    wrap: h.wrap,
+    headerWrap: h.headerWrap
   }))
   if (dialog.hasChild && !cur.childTables?.header?.length) {
     resetEqualWidths()
@@ -212,9 +224,11 @@ const onColBorderToggle = (
 const hAlignToCss = (a?: RowFlex): string =>
   a === RowFlex.CENTER ? 'center' : a === RowFlex.RIGHT ? 'right' : 'left'
 
-// 需求 8.6：预览——垂直对齐映射到 CSS flex align-items（画布单元格内文字垂直居中）
+// 需求 8.6：预览——垂直对齐映射到 CSS flex align-items。
+// 正文 Position._offsetTdPositionByVerticalAlign 仅对 MIDDLE/BOTTOM 偏移，
+// TOP 与 undefined 都是顶部对齐，故缺省必须是 flex-start 而非 center。
 const vAlignCss = (v?: VerticalAlign): string =>
-  v === VerticalAlign.TOP ? 'flex-start' : v === VerticalAlign.BOTTOM ? 'flex-end' : 'center'
+  v === VerticalAlign.MIDDLE ? 'center' : v === VerticalAlign.BOTTOM ? 'flex-end' : 'flex-start'
 
 // 需求 8.6：预览——按选中边框生成 CSS border（未选时给默认网格线）
 const borderCss = (types?: TdBorder[]): Record<string, string> => {
@@ -231,8 +245,115 @@ const borderCss = (types?: TdBorder[]): Record<string, string> => {
   }
 }
 
-// 需求 8.7：全局单元格内边距（含子表格自身单元格的内边距），四边数组 → CSS padding
+// 预览——按列（表头/内容分别）生成字体字号 CSS；未设置时回退引擎默认
+// （defaultFont = Microsoft YaHei、defaultSize = 16），保证预览与画布渲染一致
+const fontCss = (
+  col: (typeof dialog.header)[number],
+  part: 'header' | 'body'
+): Record<string, string> => {
+  const family = part === 'header' ? col.headerFontFamily : col.fontFamily
+  const size = part === 'header' ? col.headerFontSize : col.fontSize
+  const wrap = part === 'header' ? col.headerWrap : col.wrap
+  const noWrap = wrap === false
+  return {
+    fontFamily: family || 'Microsoft YaHei',
+    fontSize: `${size || 16}px`,
+    // 开启换行时用 pre：换行完全由 splitPreviewLines 生成的 <br> 控制，
+    // 浏览器不再自行断行；关闭时用 nowrap + 超出隐藏
+    whiteSpace: noWrap ? 'nowrap' : 'pre',
+    ...(noWrap ? { overflow: 'hidden' } : {})
+  }
+}
+
+// 子表自身「表头/内容单元格」的内边距：必须与画布 buildChildTableElement 的 tdPadding
+// （= 父表格 tdPadding，默认 [0,5,0,5]）一致，否则同一文本的可用宽度不同、换行行数会差一行
+const nestedTdPadding = defaultTableOption.tdPadding
+const nestedTdPaddingCss = nestedTdPadding.map((v: number) => `${v}px`).join(' ')
+
+// 需求 8.7：拥有子表的父单元格内边距（预览容器留白）
 const globalTdPaddingCss = defaultTableOption.childTableTdPadding.map((v: number) => `${v}px`).join(' ')
+
+// 预览断行必须与正文 computeRowList 完全一致：正文现在强制 BREAK_ALL（逐字符、
+// 用 canvas measureText 累加宽度），故预览也用同一套算法算出每行文本，避免浏览器
+// break-all 与 canvas 在标点/字距上的差异。
+const measureCanvas = document.createElement('canvas')
+const measureCtx = measureCanvas.getContext('2d')
+const splitPreviewLines = (
+  text: string,
+  fontFamily: string,
+  fontSize: number,
+  maxWidth: number,
+  wrap: boolean | undefined
+): string[] => {
+  if (!text) return ['']
+  if (wrap === false || !measureCtx || maxWidth <= 0) return [text]
+  measureCtx.font = `${fontSize}px ${fontFamily}`
+  const lines: string[] = []
+  let line = ''
+  let width = 0
+  for (const ch of splitText(text)) {
+    const chWidth = measureCtx.measureText(ch).width
+    if (line && width + chWidth > maxWidth) {
+      lines.push(line)
+      line = ch
+      width = chWidth
+    } else {
+      line += ch
+      width += chWidth
+    }
+  }
+  if (line) lines.push(line)
+  return lines.length ? lines : ['']
+}
+// 每列可用宽 = 列宽 - 单元格左右内边距（与正文 buildChildTableElement 一致）
+const previewCellUsableWidth = (col: (typeof dialog.header)[number]): number => {
+  const ratio = (Number(col.width) || 1) / totalWeight.value
+  const colWidth = dialog.cellWidth > 0 ? dialog.cellWidth * ratio : 0
+  return colWidth - (nestedTdPadding[1] + nestedTdPadding[3])
+}
+const previewLines = (
+  col: (typeof dialog.header)[number],
+  part: 'header' | 'body'
+): string[] => {
+  const isHeader = part === 'header'
+  const text = isHeader ? (col.name || col.key) : col.key
+  const family = (isHeader ? col.headerFontFamily : col.fontFamily) || 'Microsoft YaHei'
+  const size = (isHeader ? col.headerFontSize : col.fontSize) || 16
+  const wrap = isHeader ? col.headerWrap : col.wrap
+  return splitPreviewLines(text, family, size, previewCellUsableWidth(col), wrap)
+}
+
+// 单元格所需高度：自动换行时按行数撑开（单行 ≈ 字号 × 1.4 + 上下内边距），
+// 不换行时维持配置行高；与正文 computeRowList 多行增高行为一致。
+const previewCellHeight = (
+  col: (typeof dialog.header)[number],
+  part: 'header' | 'body',
+  baseHeight: number
+): number => {
+  const isHeader = part === 'header'
+  const wrap = isHeader ? col.headerWrap : col.wrap
+  if (wrap === false) return baseHeight
+  const size = (isHeader ? col.headerFontSize : col.fontSize) || 16
+  const lines = previewLines(col, part).length
+  return Math.max(
+    baseHeight,
+    lines * size * 1.4 + nestedTdPadding[0] + nestedTdPadding[2]
+  )
+}
+// 整行高度取该行所有单元格的最大值：某一格换行变高时，同行的表头/其他格一起变高，
+// 与正文同一 tr 内所有 td 等高一致。
+const previewHeaderRowHeight = computed(() =>
+  Math.max(
+    headerRowHeight.value,
+    ...dialog.header.map(c => previewCellHeight(c, 'header', headerRowHeight.value))
+  )
+)
+const previewDataRowHeight = computed(() =>
+  Math.max(
+    Number(dialog.rowHeight) || 26,
+    ...dialog.header.map(c => previewCellHeight(c, 'body', Number(dialog.rowHeight) || 26))
+  )
+)
 
 // 需求 8.6：预览同步画布——子表最外四边（top/bottom/left/right 由位置决定）不绘制
 const stripOuterBordersPreview = (
@@ -269,6 +390,74 @@ const curHori = computed(() =>
     ? alignTarget.value.col.headerHorizontalAlign
     : alignTarget.value.col.horizontalAlign)
 )
+
+// 字体下拉选项（与工具栏常用字体保持一致）
+const FONT_OPTIONS: string[] = [
+  'Microsoft YaHei',
+  'SimSun',
+  '等线',
+  'SimHei',
+  'KaiTi',
+  'FangSong',
+  '华文宋体',
+  '华文黑体',
+  '华文楷体',
+  '"PingFang SC"',
+  '"Noto Sans SC"',
+  'Arial'
+]
+
+// 当前弹层单元格（表头/内容分别）的字体/字号
+const curFont = computed<string>({
+  get: () => {
+    const t = alignTarget.value
+    if (!t) return ''
+    return t.part === 'header' ? (t.col.headerFontFamily ?? '') : (t.col.fontFamily ?? '')
+  },
+  set: v => {
+    const t = alignTarget.value
+    if (!t) return
+    if (t.part === 'header') t.col.headerFontFamily = v || undefined
+    else t.col.fontFamily = v || undefined
+  }
+})
+const curFontSize = computed<number | null>({
+  get: () => {
+    const t = alignTarget.value
+    if (!t) return null
+    const v = t.part === 'header' ? t.col.headerFontSize : t.col.fontSize
+    return v == null ? null : Number(v)
+  },
+  set: v => {
+    const t = alignTarget.value
+    if (!t) return
+    const n = v == null ? undefined : Number(v) || undefined
+    if (t.part === 'header') t.col.headerFontSize = n
+    else t.col.fontSize = n
+  }
+})
+// 当前弹层单元格（表头/内容分别）是否自动换行，缺省 true
+const curWrap = computed<boolean>({
+  get: () => {
+    const t = alignTarget.value
+    if (!t) return true
+    return (t.part === 'header' ? t.col.headerWrap : t.col.wrap) !== false
+  },
+  set: v => {
+    const t = alignTarget.value
+    if (!t) return
+    if (t.part === 'header') t.col.headerWrap = v
+    else t.col.wrap = v
+  }
+})
+// 字体下拉选项：若当前值不在预设列表内，临时前置，保证 select 能正确回显
+const fontOptions = computed(() => {
+  const list = [...FONT_OPTIONS]
+  const cur = curFont.value
+  if (cur && !list.includes(cur)) list.unshift(cur)
+  return list
+})
+
 const chooseAlign = (axis: 'v' | 'h', val: VerticalAlign | RowFlex) => {
   const t = alignTarget.value
   if (!t) return
@@ -469,7 +658,13 @@ const saveCellConfig = () => {
         horizontalAlign: h.horizontalAlign,
         headerVerticalAlign: h.headerVerticalAlign,
         headerBorderTypes: h.headerBorderTypes,
-        headerHorizontalAlign: h.headerHorizontalAlign
+        headerHorizontalAlign: h.headerHorizontalAlign,
+        fontFamily: h.fontFamily,
+        fontSize: h.fontSize,
+        headerFontFamily: h.headerFontFamily,
+        headerFontSize: h.headerFontSize,
+        wrap: h.wrap,
+        headerWrap: h.headerWrap
       })),
       rowHeight: Number(dialog.rowHeight) || 26
     }
@@ -570,18 +765,6 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <div class="cc-row">
-        <label>单元格边框</label>
-        <div class="cc-seg">
-          <label v-for="b in [TdBorder.TOP, TdBorder.RIGHT, TdBorder.BOTTOM, TdBorder.LEFT]" :key="b"
-            class="cc-border-opt">
-            <input type="checkbox" :checked="dialog.borderTypes.includes(b)"
-              @change="onBorderToggle(b, ($event.target as HTMLInputElement).checked)" />
-            {{ { top: '上', right: '右', bottom: '下', left: '左' }[b] }}
-          </label>
-        </div>
-      </div>
-
       <div class="cc-block" v-if="dialog.hasChild">
         <div class="cc-block__title">子表结构</div>
         <div class="cc-row" style="margin-bottom:8px">
@@ -600,12 +783,12 @@ onUnmounted(() => {
                   :style="{ width: ((Number(col.width) || 1) / totalWeight * 100) + '%' }" />
               </colgroup>
               <thead>
-                <tr class="cc-hrow" :style="{ height: headerRowHeight + 'px' }">
+                <tr class="cc-hrow" :style="{ height: previewHeaderRowHeight + 'px' }">
                   <th v-for="(col, i) in dialog.header" :key="col.key" class="cc-th">
                     <div class="cc-cell"
-                      :style="{ ...borderCss(stripOuterBordersPreview(col.headerBorderTypes, { top: true, bottom: false, left: i === 0, right: i === dialog.header.length - 1 })), alignItems: vAlignCss(col.headerVerticalAlign), justifyContent: hAlignToCss(col.headerHorizontalAlign), textAlign: hAlignToCss(col.headerHorizontalAlign), height: headerRowHeight + 'px', padding: globalTdPaddingCss }"
+                      :style="{ ...borderCss(stripOuterBordersPreview(col.headerBorderTypes, { top: true, bottom: false, left: i === 0, right: i === dialog.header.length - 1 })), ...fontCss(col, 'header'), alignItems: vAlignCss(col.headerVerticalAlign), justifyContent: hAlignToCss(col.headerHorizontalAlign), textAlign: hAlignToCss(col.headerHorizontalAlign), height: previewHeaderRowHeight + 'px', padding: nestedTdPaddingCss }"
                       @click.stop="openAlign($event, col, 'header', i)">
-                      <span class="cc-cell__txt">{{ col.name || col.key }}</span>
+                      <span class="cc-cell__txt"><template v-for="(line, li) in previewLines(col, 'header')" :key="li"><br v-if="li > 0" />{{ line }}</template></span>
                     </div>
                     <div v-if="i < dialog.header.length - 1" class="cc-resizer cc-resizer--col"
                       @pointerdown.stop="onColResizeStart($event, col)"></div>
@@ -616,12 +799,12 @@ onUnmounted(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="r in 2" :key="'r' + r" class="cc-drow" :style="{ height: dialog.rowHeight + 'px' }">
+                <tr v-for="r in 2" :key="'r' + r" class="cc-drow" :style="{ height: previewDataRowHeight + 'px' }">
                   <td v-for="(col, i) in dialog.header" :key="col.key">
                     <div class="cc-cell"
-                      :style="{ ...borderCss(stripOuterBordersPreview(col.borderTypes, { top: false, bottom: r === 2, left: i === 0, right: i === dialog.header.length - 1 })), alignItems: vAlignCss(col.verticalAlign), justifyContent: hAlignToCss(col.horizontalAlign), textAlign: hAlignToCss(col.horizontalAlign), height: dialog.rowHeight + 'px', padding: globalTdPaddingCss }"
+                      :style="{ ...borderCss(stripOuterBordersPreview(col.borderTypes, { top: false, bottom: r === 2, left: i === 0, right: i === dialog.header.length - 1 })), ...fontCss(col, 'body'), alignItems: vAlignCss(col.verticalAlign), justifyContent: hAlignToCss(col.horizontalAlign), textAlign: hAlignToCss(col.horizontalAlign), height: previewDataRowHeight + 'px', padding: nestedTdPaddingCss }"
                       @click.stop="openAlign($event, col, 'body', i)">
-                      <span class="cc-cell__txt">{{ col.key }}</span>
+                      <span class="cc-cell__txt"><template v-for="(line, li) in previewLines(col, 'body')" :key="li"><br v-if="li > 0" />{{ line }}</template></span>
                     </div>
                     <div v-if="r === 1" class="cc-resizer cc-resizer--row"
                       @pointerdown.stop="onRowResizeStart($event, 'data')"></div>
@@ -676,6 +859,25 @@ onUnmounted(() => {
             :class="{ 'is-active': curHori === h }" @click="chooseAlign('h', h)">
             {{ h === RowFlex.LEFT ? '左' : h === RowFlex.CENTER ? '中' : '右' }}
           </button>
+        </div>
+        <div class="cc-align-pop__grp">
+          <span>字体</span>
+          <select v-model="curFont" class="cc-pop-input">
+            <option value="">默认</option>
+            <option v-for="f in fontOptions" :key="f" :value="f">{{ f }}</option>
+          </select>
+        </div>
+        <div class="cc-align-pop__grp">
+          <span>字号</span>
+          <input v-model.number="curFontSize" class="cc-pop-input" type="number" min="6" max="100"
+            placeholder="默认" />
+        </div>
+        <div class="cc-align-pop__grp">
+          <span>换行</span>
+          <label class="cc-border-opt">
+            <input type="checkbox" v-model="curWrap" />
+            自动换行
+          </label>
         </div>
       </div>
 
@@ -870,6 +1072,8 @@ onUnmounted(() => {
 
 .cc-preview {
   border-collapse: collapse;
+  /* 列宽严格由 colgroup 决定，长文本（尤其 nowrap 表头）不得撑开列 */
+  table-layout: fixed;
 }
 
 .cc-th,
@@ -890,6 +1094,10 @@ onUnmounted(() => {
 .cc-cell__txt {
   pointer-events: none;
   user-select: none;
+  /* 占满单元格内容宽：让 text-align 逐行对齐，与正文 rowFlex 一致；
+     否则 span 宽度由最长行决定，justify-content 再把整块对齐会造成偏移 */
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .cc-resizer {

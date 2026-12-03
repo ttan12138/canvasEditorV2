@@ -1496,6 +1496,10 @@ export class Draw {
     }
   }
 
+  public setMouseCursor(cursor: string) {
+    this.pageList.forEach(page => (page.style.cursor = cursor))
+  }
+
   public setDefaultRange() {
     if (!this.elementList.length) return
     setTimeout(() => {
@@ -1983,7 +1987,8 @@ export class Draw {
       startX = 0,
       startY = 0,
       pageHeight = 0,
-      surroundElementList = []
+      surroundElementList = [],
+      wordBreak = this.options.wordBreak
     } = payload
     // 需求 8.4：全局联动子单元格集合（仅根调用计算一次，递归向下透传）
     const linkTargetIds =
@@ -2414,12 +2419,15 @@ export class Draw {
                 td.backgroundColor = undefined
               }
             }
+            const tdInnerWidth = (td.width! - cellPaddingWidth) * scale
             const rowList = this.computeRowList({
-              innerWidth: (td.width! - cellPaddingWidth) * scale,
+              innerWidth: tdInnerWidth,
               elementList,
               isFromTable: true,
               isPagingMode,
-              linkTargetIds
+              linkTargetIds,
+              // 子表单元格逐字符断行，与预览 CSS break-all 一致
+              wordBreak: td.isChildTableCell ? WordBreak.BREAK_ALL : undefined
             })
             const rowHeight = rowList.reduce((pre, cur) => pre + cur.height, 0)
             td.rowList = rowList
@@ -2711,7 +2719,7 @@ export class Draw {
       let nextElement = elementList[i + 1]
       // 累计行宽 + 当前元素宽度 + 排版宽度(英文单词整体宽度 + 后面标点符号宽度)
       let curRowWidth = curRow.width + metrics.width
-      if (this.options.wordBreak === WordBreak.BREAK_WORD) {
+      if (wordBreak === WordBreak.BREAK_WORD) {
         if (
           (!preElement?.type || preElement?.type === ElementType.TEXT) &&
           (!element.type || element.type === ElementType.TEXT)
@@ -3279,6 +3287,8 @@ export class Draw {
     const isPrintMode = this.isPrintMode()
     const isGraffitiMode = this.isGraffitiMode()
     const { isCrossRowCol, tableId } = this.range.getRange()
+    // 单元格级选中区域（2.1）：独立于文本选区渲染
+    const cellSelection = this.range.getCellSelection()
     let index = startIndex
     for (let i = 0; i < rowList.length; i++) {
       const curRow = rowList[i]
@@ -3391,7 +3401,9 @@ export class Draw {
           this.textParticle.complete()
           this.laTexParticle.render(ctx, element, x, y + offsetY)
         } else if (element.type === ElementType.TABLE) {
-          if (isCrossRowCol) {
+          const isCellSelectMatch =
+            !!cellSelection && cellSelection.tableId === element.id
+          if (isCrossRowCol || isCellSelectMatch) {
             rangeRecord.x = x
             rangeRecord.y = y
             tableRangeElement = element
@@ -3769,9 +3781,9 @@ export class Draw {
         }
         if (
           isDrawRange &&
-          isCrossRowCol &&
+          (isCrossRowCol || !!cellSelection) &&
           tableRangeElement &&
-          tableRangeElement.id === tableId
+          tableRangeElement.id === (cellSelection?.tableId ?? tableId)
         ) {
           const {
             coordinate: {

@@ -4,6 +4,50 @@ import { defaultTableOption } from '../../../../dataset/constant/Table'
 import type { IChildTableCol } from '../../../../interface/table/ChildTable'
 import type { IElement } from '../../../../interface/Element'
 import type { IPadding } from '../../../../interface/Common'
+import { splitText } from '../../../../utils'
+
+// 关闭自动换行时按单元格可用宽截断文本（与预览 white-space: nowrap + overflow: hidden 一致），
+// 避免超长文本在画布上溢出并与相邻单元格重叠。
+const truncateToWidth = (
+  text: string,
+  maxWidth: number,
+  style: Pick<IElement, 'font' | 'size' | 'rowFlex'>
+): string => {
+  if (!text || maxWidth <= 0) return text
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!ctx) return text
+  const fontSize = style.size ?? 16
+  const fontFamily = style.font ?? 'Microsoft YaHei'
+  ctx.font = `${fontSize}px ${fontFamily}`
+  let width = 0
+  let result = ''
+  for (const ch of splitText(text)) {
+    const chWidth = ctx.measureText(ch).width
+    if (width + chWidth > maxWidth) break
+    width += chWidth
+    result += ch
+  }
+  return result || text.slice(0, 1)
+}
+
+// 自动换行：开启时把文本拆成逐字符元素，computeRowList 才能按字符折行；
+// 关闭时保留单个元素并按可用宽截断，整段文本不换行也不溢出。
+const buildTextValue = (
+  text: string,
+  wrap: boolean | undefined,
+  style: Pick<IElement, 'font' | 'size' | 'rowFlex'>,
+  maxWidth?: number
+): IElement[] => {
+  if (wrap === false) {
+    const clipped = maxWidth != null
+      ? truncateToWidth(text, maxWidth, style)
+      : text
+    return [{ value: clipped, ...style }]
+  }
+  const chars = splitText(text)
+  if (!chars.length) return [{ value: text, ...style }]
+  return chars.map(ch => ({ value: ch, ...style }))
+}
 
 // 需求 8.6：单元格边框默认四边全选（上/右/下/左）
 const ALL_BORDERS: TdBorder[] = [
@@ -69,9 +113,14 @@ export function buildChildTableElement(
   // 表头（需求 8.6：表头单元格应用 headerVerticalAlign / headerHorizontalAlign / headerBorderTypes）
   trList.push({
     height: headerHeight,
+    // Draw.computeRowList 重置 tr.height 时取 minHeight，必须写入配置高度，
+    // 否则预览调整的表头行高会被引擎最小行高覆盖
+    minHeight: headerHeight,
     tdList: header.map((col, c) => ({
       colspan: 1,
       rowspan: 1,
+      isChildTableCell: true,
+      clipOverflow: col.headerWrap === false,
       verticalAlign: col.headerVerticalAlign,
       borderTypes: stripOuterBorders(col.headerBorderTypes, {
         isHeader: true,
@@ -79,9 +128,16 @@ export function buildChildTableElement(
         colIndex: c,
         colCount: header.length
       }),
-      value: [
-        { value: col.name ?? col.key, rowFlex: col.headerHorizontalAlign }
-      ]
+      value: buildTextValue(
+        col.name ?? col.key,
+        col.headerWrap,
+        {
+          rowFlex: col.headerHorizontalAlign,
+          font: col.headerFontFamily,
+          size: col.headerFontSize
+        },
+        widths[c] - nestedTdPaddingWidth
+      )
     }))
   })
   // 数据行（需求 8.6：列表内容单元格应用 verticalAlign / horizontalAlign / borderTypes）
@@ -90,9 +146,12 @@ export function buildChildTableElement(
     const isLastRow = r === data.length - 1
     trList.push({
       height: rowHeight,
+      minHeight: rowHeight,
       tdList: header.map((col, i) => ({
         colspan: 1,
         rowspan: 1,
+        isChildTableCell: true,
+        clipOverflow: col.wrap === false,
         verticalAlign: col.verticalAlign,
         borderTypes: stripOuterBorders(col.borderTypes, {
           isHeader: false,
@@ -100,12 +159,16 @@ export function buildChildTableElement(
           colIndex: i,
           colCount: header.length
         }),
-        value: [
+        value: buildTextValue(
+          row[i] == null ? '' : String(row[i]),
+          col.wrap,
           {
-            value: row[i] == null ? '' : String(row[i]),
-            rowFlex: col.horizontalAlign
-          }
-        ]
+            rowFlex: col.horizontalAlign,
+            font: col.fontFamily,
+            size: col.fontSize
+          },
+          widths[i] - nestedTdPaddingWidth
+        )
       }))
     })
   }

@@ -58,7 +58,8 @@ const tableDraw = (over: any = {}) => {
       startTrIndex: 0,
       endTrIndex: 0
     }),
-    setRange: () => {}
+    setRange: () => {},
+    getCellSelection: () => null
   })
   draw.getOriginalElementList = () => [] as any
   draw.getPosition = () => ({
@@ -281,7 +282,8 @@ describe('TableParticle', () => {
         startTrIndex: 0,
         endTrIndex: 1
       }),
-      setRange: () => {}
+      setRange: () => {},
+      getCellSelection: () => null
     })
     expect(() =>
       new TableParticle(draw2).drawRange(makeMockCtx(), t, 0, 0)
@@ -297,7 +299,8 @@ describe('TableParticle', () => {
         startTrIndex: 0,
         endTrIndex: 1
       }),
-      setRange: () => {}
+      setRange: () => {},
+      getCellSelection: () => null
     })
     expect(() =>
       new TableParticle(draw3).drawRange(makeMockCtx(), t, 0, 0)

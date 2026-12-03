@@ -1,5 +1,5 @@
 import { ImageDisplay } from '../dataset/enum/Common'
-import { EditorMode, EditorZone } from '../dataset/enum/Editor'
+import { EditorMode, EditorZone, WordBreak } from '../dataset/enum/Editor'
 import { IElement, IElementPosition } from './Element'
 import { IRow, IRowComputeState, IRowElement } from './Row'
 
@@ -99,6 +99,8 @@ export interface IComputeRowListPayload {
   isMainBody?: boolean
   /** 需求 8.4：全局联动子单元格集合（跨嵌套表格），由外层一次性计算后向下透传 */
   linkTargetIds?: Set<string>
+  /** 折行规则覆盖：子表单元格用 BREAK_ALL 逐字符断行，与预览 CSS break-all 一致 */
+  wordBreak?: WordBreak
   /**
    * 断点续算：从 state 对应的行首元素（startIndex）重新参与断行，
    * 到与某个旧行状态收敛（converge 返回 true）或文档末尾即止，

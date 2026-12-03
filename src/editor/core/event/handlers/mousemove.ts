@@ -3,12 +3,57 @@ import { ControlComponent } from '../../../dataset/enum/Control'
 import { ElementType } from '../../../dataset/enum/Element'
 import { CanvasEvent } from '../CanvasEvent'
 import { showControlImageDropIndicator } from './controlImageDrag'
+import {
+  resetCellSelectCursor,
+  updateCellSelectCursor
+} from './cellSelectZone'
 
 export function mousemove(evt: MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
   // 需求 4.1：图片排序拖拽过程中显示插入位置指示线
   if (host.controlImageDrag) {
     showControlImageDropIndicator(evt, host)
+    return
+  }
+  // 需求 2.1：单元格级选中拖拽多选（从起始单元格扩展到鼠标所在单元格）
+  if (host.cellSelectDrag) {
+    draw.setMouseCursor('cell')
+    const target = evt.target as HTMLDivElement
+    const pageIndex = target.dataset.index
+    if (pageIndex) {
+      draw.setPageNo(Number(pageIndex))
+    }
+    const position = draw.getPosition()
+    const positionResult = position.getPositionByXY({
+      x: evt.offsetX,
+      y: evt.offsetY
+    })
+    if (!~positionResult.index) return
+    const { isTable, tdIndex, trIndex, tableId } = positionResult
+    if (isTable && tableId === host.cellSelectDrag.tableId) {
+      const rangeManager = draw.getRange()
+      rangeManager.setRange(
+        0,
+        0,
+        tableId,
+        host.cellSelectDrag.startTdIndex,
+        tdIndex,
+        host.cellSelectDrag.startTrIndex,
+        trIndex
+      )
+      rangeManager.setCellSelection({
+        tableId,
+        startTrIndex: host.cellSelectDrag.startTrIndex,
+        startTdIndex: host.cellSelectDrag.startTdIndex,
+        endTrIndex: trIndex!,
+        endTdIndex: tdIndex!
+      })
+      draw.render({
+        isSubmitHistory: false,
+        isSetCursor: false,
+        isCompute: false
+      })
+    }
     return
   }
   // 留痕模式：hover 到带 trace 标记的元素时显示作者/时间浮窗
@@ -53,7 +98,11 @@ export function mousemove(evt: MouseEvent, host: CanvasEvent) {
     host.isAllowDrop = true
     return
   }
-  if (!host.isAllowSelection || !host.mouseDownStartPosition) return
+  if (!host.isAllowSelection || !host.mouseDownStartPosition) {
+    updateCellSelectCursor(evt, draw)
+    return
+  }
+  resetCellSelectCursor(draw)
   const target = evt.target as HTMLDivElement
   const pageIndex = target.dataset.index
   // 设置pageNo
