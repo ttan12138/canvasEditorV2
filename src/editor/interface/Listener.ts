@@ -36,6 +36,8 @@ export interface IRangeStyle {
   textDecoration: ITextDecoration | null
   /** 当前光标/选区是否位于表格内 */
   isTable?: boolean
+  /** 当前光标/选区是否位于子表容器（hasChild）或子表网格单元格（isChildTableCell）内 */
+  isChildTableCell?: boolean
   /** 当前选中单元格均已设置的边框类型；未选中单元格时为 null */
   tdBorderTypes?: TdBorder[] | null
   /** 当前选中单元格均已设置的斜线类型；未选中单元格时为 null */

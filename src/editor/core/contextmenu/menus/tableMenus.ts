@@ -5,7 +5,10 @@ import {
   TdBorder,
   TdSlash
 } from '../../../dataset/enum/table/Table'
-import { IRegisterContextMenu } from '../../../interface/contextmenu/ContextMenu'
+import {
+  IContextMenuContext,
+  IRegisterContextMenu
+} from '../../../interface/contextmenu/ContextMenu'
 import { Command } from '../../command/Command'
 const {
   TABLE: {
@@ -42,6 +45,10 @@ const {
   }
 } = INTERNAL_CONTEXT_MENU_KEY
 
+// 子单元格右键仅保留单元格四边框，其余边框/布局类菜单不展示
+const isNotChildTableCell = (payload: IContextMenuContext) =>
+  !payload.isInChildTableCell
+
 export const tableMenus: IRegisterContextMenu[] = [
   {
     isDivider: true
@@ -62,7 +69,7 @@ export const tableMenus: IRegisterContextMenu[] = [
         key: BORDER_ALL,
         i18nPath: 'contextmenu.table.borderAll',
         icon: 'border-all',
-        when: () => true,
+        when: isNotChildTableCell,
         callback: (command: Command) => {
           command.executeTableBorderType(TableBorder.ALL)
         }
@@ -71,7 +78,7 @@ export const tableMenus: IRegisterContextMenu[] = [
         key: BORDER_EMPTY,
         i18nPath: 'contextmenu.table.borderEmpty',
         icon: 'border-empty',
-        when: () => true,
+        when: isNotChildTableCell,
         callback: (command: Command) => {
           command.executeTableBorderType(TableBorder.EMPTY)
         }
@@ -80,7 +87,7 @@ export const tableMenus: IRegisterContextMenu[] = [
         key: BORDER_DASH,
         i18nPath: 'contextmenu.table.borderDash',
         icon: 'border-dash',
-        when: () => true,
+        when: isNotChildTableCell,
         callback: (command: Command) => {
           command.executeTableBorderType(TableBorder.DASH)
         }
@@ -89,7 +96,7 @@ export const tableMenus: IRegisterContextMenu[] = [
         key: BORDER_EXTERNAL,
         i18nPath: 'contextmenu.table.borderExternal',
         icon: 'border-external',
-        when: () => true,
+        when: isNotChildTableCell,
         callback: (command: Command) => {
           command.executeTableBorderType(TableBorder.EXTERNAL)
         }
@@ -98,7 +105,7 @@ export const tableMenus: IRegisterContextMenu[] = [
         key: BORDER_INTERNAL,
         i18nPath: 'contextmenu.table.borderInternal',
         icon: 'border-internal',
-        when: () => true,
+        when: isNotChildTableCell,
         callback: (command: Command) => {
           command.executeTableBorderType(TableBorder.INTERNAL)
         }
@@ -149,7 +156,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             key: BORDER_TD_FORWARD,
             i18nPath: 'contextmenu.table.borderTdForward',
             icon: 'border-td-forward',
-            when: () => true,
+            when: isNotChildTableCell,
             callback: (command: Command) => {
               command.executeTableTdSlashType(TdSlash.FORWARD)
             }
@@ -158,7 +165,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             key: BORDER_TD_BACK,
             i18nPath: 'contextmenu.table.borderTdBack',
             icon: 'border-td-back',
-            when: () => true,
+            when: isNotChildTableCell,
             callback: (command: Command) => {
               command.executeTableTdSlashType(TdSlash.BACK)
             }
@@ -175,7 +182,8 @@ export const tableMenus: IRegisterContextMenu[] = [
       return (
         !payload.isReadonly &&
         payload.isInTable &&
-        !payload.isFormMode
+        !payload.isFormMode &&
+        !payload.isInChildTableCell
       )
     },
     childMenus: [
@@ -322,7 +330,8 @@ export const tableMenus: IRegisterContextMenu[] = [
       return (
         !payload.isReadonly &&
         payload.isInTable &&
-        !payload.isFormMode
+        !payload.isFormMode &&
+        !payload.isInChildTableCell
       )
     },
     callback: (command: Command) => {
@@ -337,7 +346,8 @@ export const tableMenus: IRegisterContextMenu[] = [
       return (
         !payload.isReadonly &&
         payload.isInTable &&
-        !payload.isFormMode
+        !payload.isFormMode &&
+        !payload.isInChildTableCell
       )
     },
     callback: (command: Command) => {
@@ -352,7 +362,8 @@ export const tableMenus: IRegisterContextMenu[] = [
       return (
         !payload.isReadonly &&
         payload.isInTable &&
-        !payload.isFormMode
+        !payload.isFormMode &&
+        !payload.isInChildTableCell
       )
     },
     callback: (command: Command) => {

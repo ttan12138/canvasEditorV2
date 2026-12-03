@@ -17,6 +17,8 @@ export interface IContextMenuContext {
   editorHasSelection: boolean
   editorTextFocus: boolean
   isInTable: boolean
+  /** 右键命中子表容器或其内部生成的子表单元格 */
+  isInChildTableCell?: boolean
   isCrossRowCol: boolean
   zone: EditorZone
   /** 需求 4.2/12：图片控件右键删除开关（控件级 imageCanDelete，由上下文注入） */

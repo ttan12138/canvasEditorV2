@@ -90,7 +90,19 @@ const run = (fn: (command: Command) => void) => {
   fn(command)
 }
 
+// 下拉项是非表单元素，fieldset:disabled 管不到，需在事件侧兜底
+const runAllowed = (fn: (command: Command) => void) => {
+  if (inChildTableCell.value) return
+  run(fn)
+}
+
 const toggleDropdown = (name: string) => {
+  if (
+    inChildTableCell.value &&
+    FORMAT_RESTRICTED_DROPDOWNS.includes(name)
+  ) {
+    return
+  }
   activeDropdown.value = activeDropdown.value === name ? null : name
   if (activeDropdown.value !== 'table') {
     tableRow.value = 0
@@ -150,6 +162,8 @@ type TableCellAction = {
   icon: string
   borderType?: TdBorder
   slashType?: TdSlash
+  /** 子表单元格聚焦时禁用该项 */
+  disabledInChildCell?: boolean
   run: (command: Command) => void
 }
 
@@ -175,6 +189,7 @@ const TABLE_INSERT_ACTIONS: TableCellAction[] = [
   {
     label: '插入 3×3 表格',
     icon: 'insert-table',
+    disabledInChildCell: true,
     run: c => c.executeInsertTable(3, 3)
   },
   {
@@ -203,26 +218,31 @@ const TABLE_BORDER_ACTIONS: TableCellAction[] = [
   {
     label: '所有框线',
     icon: 'border-all',
+    disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.ALL)
   },
   {
     label: '无框线',
     icon: 'border-none',
+    disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.EMPTY)
   },
   {
     label: '虚框线',
     icon: 'border-all',
+    disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.DASH)
   },
   {
     label: '外侧框线',
     icon: 'border-outside',
+    disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.EXTERNAL)
   },
   {
     label: '内侧框线',
     icon: 'border-inside',
+    disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.INTERNAL)
   }
 ]
@@ -256,27 +276,32 @@ const TABLE_TD_BORDER_ACTIONS: TableCellAction[] = [
     label: '正斜线',
     icon: 'slash-forward',
     slashType: TdSlash.FORWARD,
+    disabledInChildCell: true,
     run: c => c.executeTableTdSlashType(TdSlash.FORWARD)
   },
   {
     label: '反斜线',
     icon: 'slash-back',
     slashType: TdSlash.BACK,
+    disabledInChildCell: true,
     run: c => c.executeTableTdSlashType(TdSlash.BACK)
   }
 ]
 
 const runTableCellAction = (action: TableCellAction) => {
+  if (isTableActionDisabled(action)) return
   run(action.run)
   closeDropdown()
 }
 
 // 边框/斜线是开关：保持下拉展开，便于连续切换并立即看到选中态变化
 const toggleTableCellAction = (action: TableCellAction) => {
+  if (isTableActionDisabled(action)) return
   run(action.run)
 }
 
 const openSplitCell = () => {
+  if (inChildTableCell.value) return
   const command = ctx.getCommand()
   if (!command) return
   const size = command.getCurrentTableCellSize() || {
@@ -414,6 +439,33 @@ const isListActive = (listType: ListType | null, listStyle?: ListStyle) =>
 // 表格操作仅在光标/选区位于表格内时可用
 const inTable = computed(() => !!style.value?.isTable)
 
+// 光标/选区位于已配置子表单元格时，格式与插入类工具栏不支持
+const inChildTableCell = computed(() => !!style.value?.isChildTableCell)
+// 表格结构操作在子表网格中也允许，不能用 inTable 单独判定
+const tableActionEnabled = computed(
+  () => inTable.value || inChildTableCell.value
+)
+const isTableActionDisabled = (action: TableCellAction) =>
+  !tableActionEnabled.value ||
+  (inChildTableCell.value && !!action.disabledInChildCell)
+const FORMAT_RESTRICTED_DROPDOWNS = [
+  'font',
+  'size',
+  'title',
+  'list',
+  'rowMargin',
+  'table',
+  'tableBorder'
+]
+watch(inChildTableCell, disabled => {
+  if (
+    disabled &&
+    FORMAT_RESTRICTED_DROPDOWNS.includes(activeDropdown.value ?? '')
+  ) {
+    closeDropdown()
+  }
+})
+
 // 边框/斜线选中态来自当前单元格数据；全部选中单元格均具备时才点亮
 const isTableCellActionActive = (action: TableCellAction) =>
   (!!action.borderType &&
@@ -422,6 +474,7 @@ const isTableCellActionActive = (action: TableCellAction) =>
     !!style.value?.tdSlashTypes?.includes(action.slashType))
 
 const onColorChange = (evt: Event, type: 'color' | 'highlight') => {
+  if (inChildTableCell.value) return
   const value = (evt.target as HTMLInputElement).value
   run(command => {
     if (type === 'color') {
@@ -434,6 +487,7 @@ const onColorChange = (evt: Event, type: 'color' | 'highlight') => {
 
 // 直接输入数字字号：回车或失焦时应用
 const onSizeInput = (evt: Event) => {
+  if (inChildTableCell.value) return
   const target = evt.target as HTMLInputElement
   const size = Number(target.value)
   if (!Number.isFinite(size) || size < 1) {
@@ -446,10 +500,12 @@ const onSizeInput = (evt: Event) => {
 }
 
 const insertTextControl = () => {
+  if (inChildTableCell.value) return
   run(command => openControlConfigDialog(command, { mode: 'insert' }))
 }
 
 const insertTable = () => {
+  if (inChildTableCell.value) return
   if (!tableRow.value || !tableCol.value) return
   const row = tableRow.value
   const col = tableCol.value
@@ -490,191 +546,199 @@ const focusPlaceholderNow = () => {
 
     <span class="ce-toolbar__divider" />
 
-    <div class="ce-toolbar__group">
-      <div class="ce-toolbar__dropdown">
-        <button type="button" class="ce-toolbar__select-btn" @click="toggleDropdown('font')">
-          {{ currentFont }}
-        </button>
-        <ul v-if="activeDropdown === 'font'" class="ce-toolbar__options">
-          <li v-for="f in FONT_OPTIONS" :key="f.family" :class="{ 'is-active': isFontActive(f.family) }"
-            :style="{ fontFamily: f.family }" @click="run(c => c.executeFont(f.family)); closeDropdown()">
-            {{ f.label }}
-          </li>
-        </ul>
-      </div>
+    <fieldset class="ce-toolbar__restricted" :disabled="inChildTableCell">
+      <div class="ce-toolbar__group">
+        <div class="ce-toolbar__dropdown">
+          <button type="button" class="ce-toolbar__select-btn" @click="toggleDropdown('font')">
+            {{ currentFont }}
+          </button>
+          <ul v-if="activeDropdown === 'font'" class="ce-toolbar__options">
+            <li v-for="f in FONT_OPTIONS" :key="f.family" :class="{ 'is-active': isFontActive(f.family) }"
+              :style="{ fontFamily: f.family }" @click="runAllowed(c => c.executeFont(f.family)); closeDropdown()">
+              {{ f.label }}
+            </li>
+          </ul>
+        </div>
 
-      <div class="ce-toolbar__dropdown">
-        <button type="button" class="ce-toolbar__select-btn" @click="toggleDropdown('size')">
-          {{ currentSizeLabel }}
-        </button>
-        <ul v-if="activeDropdown === 'size'" class="ce-toolbar__options">
-          <li v-for="s in SIZE_OPTIONS" :key="s.size" :class="{ 'is-active': isSizeActive(s.size) }"
-            @click="run(c => c.executeSize(s.size)); closeDropdown()">
-            {{ s.label }}
-          </li>
-        </ul>
-      </div>
+        <div class="ce-toolbar__dropdown">
+          <button type="button" class="ce-toolbar__select-btn" @click="toggleDropdown('size')">
+            {{ currentSizeLabel }}
+          </button>
+          <ul v-if="activeDropdown === 'size'" class="ce-toolbar__options">
+            <li v-for="s in SIZE_OPTIONS" :key="s.size" :class="{ 'is-active': isSizeActive(s.size) }"
+              @click="runAllowed(c => c.executeSize(s.size)); closeDropdown()">
+              {{ s.label }}
+            </li>
+          </ul>
+        </div>
 
-      <button type="button" title="减小字号" @click="run(c => c.executeSizeMinus())">
-        A-
-      </button>
-      <input class="ce-toolbar__size-input" type="number" min="1" :value="style?.size ?? ''" title="直接输入字号，回车或失焦生效"
-        @change="onSizeInput" @keydown.enter.prevent="onSizeInput" />
-      <button type="button" title="增大字号" @click="run(c => c.executeSizeAdd())">
-        A+
-      </button>
-      <button type="button" :class="{ 'is-active': isActive('bold') }" @click="run(c => c.executeBold())">
-        <Icon name="bold" />
-      </button>
-      <button type="button" :class="{ 'is-active': isActive('italic') }" @click="run(c => c.executeItalic())">
-        <Icon name="italic" />
-      </button>
-      <button type="button" :class="{ 'is-active': isActive('underline') }" @click="run(c => c.executeUnderline())">
-        <Icon name="underline" />
-      </button>
-      <button type="button" :class="{ 'is-active': isActive('strikeout') }" @click="run(c => c.executeStrikeout())">
-        <Icon name="strikeout" />
-      </button>
-      <button type="button" title="上标" @click="run(c => c.executeSuperscript())">
-        <Icon name="superscript" />
-      </button>
-      <button type="button" title="下标" @click="run(c => c.executeSubscript())">
-        <Icon name="subscript" />
-      </button>
-      <label class="ce-toolbar__color" title="字体颜色">
-        <Icon name="color" :size="18" />
-        <span :style="{ backgroundColor: style?.color || '#000000' }" />
-        <input type="color" @input="evt => onColorChange(evt, 'color')" />
-      </label>
-      <label class="ce-toolbar__color" title="高亮">
-        <Icon name="highlight" :size="18" />
-        <span :style="{ backgroundColor: style?.highlight || '#ffff00' }" />
-        <input type="color" @input="evt => onColorChange(evt, 'highlight')" />
-      </label>
-    </div>
+        <button type="button" title="减小字号" @click="run(c => c.executeSizeMinus())">
+          A-
+        </button>
+        <input class="ce-toolbar__size-input" type="number" min="1" :value="style?.size ?? ''" title="直接输入字号，回车或失焦生效"
+          @change="onSizeInput" @keydown.enter.prevent="onSizeInput" />
+        <button type="button" title="增大字号" @click="run(c => c.executeSizeAdd())">
+          A+
+        </button>
+        <button type="button" :class="{ 'is-active': isActive('bold') }" @click="run(c => c.executeBold())">
+          <Icon name="bold" />
+        </button>
+        <button type="button" :class="{ 'is-active': isActive('italic') }" @click="run(c => c.executeItalic())">
+          <Icon name="italic" />
+        </button>
+        <button type="button" :class="{ 'is-active': isActive('underline') }" @click="run(c => c.executeUnderline())">
+          <Icon name="underline" />
+        </button>
+        <button type="button" :class="{ 'is-active': isActive('strikeout') }" @click="run(c => c.executeStrikeout())">
+          <Icon name="strikeout" />
+        </button>
+        <button type="button" title="上标" @click="run(c => c.executeSuperscript())">
+          <Icon name="superscript" />
+        </button>
+        <button type="button" title="下标" @click="run(c => c.executeSubscript())">
+          <Icon name="subscript" />
+        </button>
+        <label class="ce-toolbar__color" title="字体颜色">
+          <Icon name="color" :size="18" />
+          <span :style="{ backgroundColor: style?.color || '#000000' }" />
+          <input type="color" @input="evt => onColorChange(evt, 'color')" />
+        </label>
+        <label class="ce-toolbar__color" title="高亮">
+          <Icon name="highlight" :size="18" />
+          <span :style="{ backgroundColor: style?.highlight || '#ffff00' }" />
+          <input type="color" @input="evt => onColorChange(evt, 'highlight')" />
+        </label>
+      </div>
+    </fieldset>
 
     <span class="ce-toolbar__divider" />
 
-    <div class="ce-toolbar__group">
-      <div class="ce-toolbar__dropdown">
-        <button type="button" @click="toggleDropdown('title')">
-          {{ currentTitle }}
-        </button>
-        <ul v-if="activeDropdown === 'title'" class="ce-toolbar__options">
-          <li v-for="item in TITLE_OPTIONS" :key="item.label" :class="{ 'is-active': isTitleActive(item.level) }"
-            @click="run(c => c.executeTitle(item.level)); closeDropdown()">
-            {{ item.label }}
-          </li>
-        </ul>
-      </div>
+    <fieldset class="ce-toolbar__restricted" :disabled="inChildTableCell">
+      <div class="ce-toolbar__group">
+        <div class="ce-toolbar__dropdown">
+          <button type="button" @click="toggleDropdown('title')">
+            {{ currentTitle }}
+          </button>
+          <ul v-if="activeDropdown === 'title'" class="ce-toolbar__options">
+            <li v-for="item in TITLE_OPTIONS" :key="item.label" :class="{ 'is-active': isTitleActive(item.level) }"
+              @click="runAllowed(c => c.executeTitle(item.level)); closeDropdown()">
+              {{ item.label }}
+            </li>
+          </ul>
+        </div>
 
-      <button v-for="item in ALIGN_OPTIONS" :key="item.label" type="button" :title="item.label"
-        :class="{ 'is-active': isAlignActive(item.rowFlex) }" @click="run(c => c.executeRowFlex(item.rowFlex))">
-        <Icon :name="item.icon" />
-      </button>
-
-      <div class="ce-toolbar__dropdown">
-        <button type="button" title="列表" @click="toggleDropdown('list')">
-          <Icon name="list-bullet" />
+        <button v-for="item in ALIGN_OPTIONS" :key="item.label" type="button" :title="item.label"
+          :class="{ 'is-active': isAlignActive(item.rowFlex) }" @click="run(c => c.executeRowFlex(item.rowFlex))">
+          <Icon :name="item.icon" />
         </button>
-        <ul v-if="activeDropdown === 'list'" class="ce-toolbar__options">
-          <li v-for="item in LIST_OPTIONS" :key="item.label"
-            :class="{ 'is-active': isListActive(item.listType, item.listStyle) }"
-            @click="run(c => c.executeList(item.listType, item.listStyle)); closeDropdown()">
-            {{ item.label }}
-          </li>
-        </ul>
-      </div>
 
-      <div class="ce-toolbar__dropdown">
-        <button type="button" @click="toggleDropdown('rowMargin')">
-          {{ currentRowMargin }}
-        </button>
-        <ul v-if="activeDropdown === 'rowMargin'" class="ce-toolbar__options">
-          <li v-for="item in ROW_MARGIN_OPTIONS" :key="item" :class="{ 'is-active': isRowMarginActive(item) }"
-            @click="run(c => c.executeRowMargin(item)); closeDropdown()">
-            {{ item }}
-          </li>
-        </ul>
+        <div class="ce-toolbar__dropdown">
+          <button type="button" title="列表" @click="toggleDropdown('list')">
+            <Icon name="list-bullet" />
+          </button>
+          <ul v-if="activeDropdown === 'list'" class="ce-toolbar__options">
+            <li v-for="item in LIST_OPTIONS" :key="item.label"
+              :class="{ 'is-active': isListActive(item.listType, item.listStyle) }"
+              @click="runAllowed(c => c.executeList(item.listType, item.listStyle)); closeDropdown()">
+              {{ item.label }}
+            </li>
+          </ul>
+        </div>
+
+        <div class="ce-toolbar__dropdown">
+          <button type="button" @click="toggleDropdown('rowMargin')">
+            {{ currentRowMargin }}
+          </button>
+          <ul v-if="activeDropdown === 'rowMargin'" class="ce-toolbar__options">
+            <li v-for="item in ROW_MARGIN_OPTIONS" :key="item" :class="{ 'is-active': isRowMarginActive(item) }"
+              @click="runAllowed(c => c.executeRowMargin(item)); closeDropdown()">
+              {{ item }}
+            </li>
+          </ul>
+        </div>
       </div>
-    </div>
+    </fieldset>
 
     <span v-if="!simplified" class="ce-toolbar__divider" />
 
     <div v-if="!simplified" class="ce-toolbar__group">
-      <button type="button" title="插入占位符" @click="insertTextControl">
-        <Icon name="insert" />
-      </button>
-      <div class="ce-toolbar__dropdown">
-        <button type="button" title="表格" @click="toggleDropdown('table')">
-          <Icon name="table" />
+      <fieldset class="ce-toolbar__restricted" :disabled="inChildTableCell">
+        <button type="button" title="插入占位符" @click="insertTextControl">
+          <Icon name="insert" />
         </button>
-        <div v-if="activeDropdown === 'table'" class="ce-toolbar__table">
-          <div class="ce-toolbar__table-title">
-            {{ tableRow && tableCol ? `${tableRow}×${tableCol}` : '插入' }}
-          </div>
-          <div class="ce-toolbar__table-panel">
-            <div v-for="row in 10" :key="row" class="ce-toolbar__table-row">
-              <span v-for="col in 10" :key="col" :class="{ 'is-active': col <= tableCol && row <= tableRow }"
-                @mouseenter="onCellHover(row, col)" @click="insertTable" />
+        <div class="ce-toolbar__dropdown">
+          <button type="button" title="表格" @click="toggleDropdown('table')">
+            <Icon name="table" />
+          </button>
+          <div v-if="activeDropdown === 'table'" class="ce-toolbar__table">
+            <div class="ce-toolbar__table-title">
+              {{ tableRow && tableCol ? `${tableRow}×${tableCol}` : '插入' }}
+            </div>
+            <div class="ce-toolbar__table-panel">
+              <div v-for="row in 10" :key="row" class="ce-toolbar__table-row">
+                <span v-for="col in 10" :key="col" :class="{ 'is-active': col <= tableCol && row <= tableRow }"
+                  @mouseenter="onCellHover(row, col)" @click="insertTable" />
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
       <div class="ce-toolbar__dropdown">
-        <button type="button" title="删除行列" :disabled="!inTable" @click="toggleDropdown('tableDelete')">
+        <button type="button" title="删除行列" :disabled="!tableActionEnabled" @click="toggleDropdown('tableDelete')">
           <TableIcon name="delete-row" />
         </button>
         <div v-if="activeDropdown === 'tableDelete'" class="ce-toolbar__action-menu">
           <button v-for="item in TABLE_DELETE_ACTIONS" :key="item.label" type="button" :title="item.label"
-            :disabled="!inTable" @click="runTableCellAction(item)">
+            :disabled="!tableActionEnabled" @click="runTableCellAction(item)">
             <TableIcon :name="item.icon" />
             <span class="ce-toolbar__action-label">{{ item.label }}</span>
           </button>
         </div>
       </div>
       <div class="ce-toolbar__dropdown">
-        <button type="button" title="插入表格或行列" :disabled="!inTable" @click="toggleDropdown('tableInsert')">
+        <button type="button" title="插入表格或行列" :disabled="!tableActionEnabled" @click="toggleDropdown('tableInsert')">
           <TableIcon name="insert-table" />
         </button>
         <div v-if="activeDropdown === 'tableInsert'" class="ce-toolbar__action-menu">
           <button v-for="item in TABLE_INSERT_ACTIONS" :key="item.label" type="button" :title="item.label"
-            :disabled="!inTable" @click="runTableCellAction(item)">
+            :disabled="isTableActionDisabled(item)" @click="runTableCellAction(item)">
             <TableIcon :name="item.icon" />
             <span class="ce-toolbar__action-label">{{ item.label }}</span>
           </button>
         </div>
       </div>
       <div class="ce-toolbar__dropdown">
-        <button type="button" title="表格边框" :disabled="!inTable" @click="toggleDropdown('tableBorder')">
+        <button type="button" title="表格边框" :disabled="!tableActionEnabled || inChildTableCell"
+          @click="toggleDropdown('tableBorder')">
           <TableIcon name="border-all" />
         </button>
         <div v-if="activeDropdown === 'tableBorder'" class="ce-toolbar__action-menu">
           <button v-for="item in TABLE_BORDER_ACTIONS" :key="item.label" type="button" :title="item.label"
-            :disabled="!inTable" @click="runTableCellAction(item)">
+            :disabled="isTableActionDisabled(item)" @click="runTableCellAction(item)">
             <TableIcon :name="item.icon" />
             <span class="ce-toolbar__action-label">{{ item.label }}</span>
           </button>
         </div>
       </div>
       <div class="ce-toolbar__dropdown">
-        <button type="button" title="单元格边框" :disabled="!inTable" @click="toggleDropdown('tableTdBorder')">
+        <button type="button" title="单元格边框" :disabled="!tableActionEnabled" @click="toggleDropdown('tableTdBorder')">
           <TableIcon name="border-top" />
         </button>
         <div v-if="activeDropdown === 'tableTdBorder'" class="ce-toolbar__action-menu">
           <button v-for="item in TABLE_TD_BORDER_ACTIONS" :key="item.label" type="button" :title="item.label"
-            :disabled="!inTable" :class="{ 'is-active': isTableCellActionActive(item) }"
+            :disabled="isTableActionDisabled(item)" :class="{ 'is-active': isTableCellActionActive(item) }"
             @click="toggleTableCellAction(item)">
             <TableIcon :name="item.icon" />
             <span class="ce-toolbar__action-label">{{ item.label }}</span>
           </button>
         </div>
       </div>
-      <button type="button" title="合并单元格" :disabled="!inTable"
+      <button type="button" title="合并单元格" :disabled="!tableActionEnabled || inChildTableCell"
         @click="run(c => c.executeMergeTableCell())">
         <TableIcon name="merge-cells" />
       </button>
-      <button type="button" title="拆分单元格" :disabled="!inTable" @click="openSplitCell">
+      <button type="button" title="拆分单元格" :disabled="!tableActionEnabled || inChildTableCell"
+        @click="openSplitCell">
         <TableIcon name="unmerge-cells" />
       </button>
 
@@ -746,6 +810,21 @@ const focusPlaceholderNow = () => {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.ce-toolbar__restricted {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ce-toolbar__restricted:disabled .ce-toolbar__color {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .ce-toolbar__divider {

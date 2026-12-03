@@ -1210,6 +1210,48 @@ export class CommandAdapt {
     this.draw.render({ curIndex, isSetCursor })
   }
 
+  /**
+   * 子表网格内的行/列插入与四边框编辑按外层「子单元格整体」处理：
+   * 把上下文重定向到 tablePath[0] 对应的外层表格单元格。
+   */
+  private _redirectToParentChildCell(): boolean {
+    const positionContext = this.position.getPositionContext()
+    const tablePath = positionContext.tablePath
+    if (!positionContext.isTable || !tablePath || tablePath.length < 2) {
+      return false
+    }
+    const target = this.position.getConditionTdByContext(positionContext)
+    if (!target) return false
+    const originalElementList = this.draw.getOriginalElementList()
+    const index = originalElementList.indexOf(target.table)
+    if (!~index) return false
+    const trIndex = target.td.trIndex ?? tablePath[0].trIndex
+    const tdIndex = target.td.tdIndex ?? tablePath[0].tdIndex
+    const tr = target.table.trList?.[trIndex]
+    this.position.setPositionContext({
+      ...positionContext,
+      isTable: true,
+      index,
+      trIndex,
+      tdIndex,
+      tdId: target.td.id,
+      trId: tr?.id,
+      tableId: target.table.id,
+      tablePath: [
+        {
+          ...tablePath[0],
+          index,
+          trIndex,
+          tdIndex,
+          tdId: target.td.id,
+          trId: tr?.id,
+          tableId: target.table.id
+        }
+      ]
+    })
+    return true
+  }
+
   public insertTable(row: number, col: number) {
     const isDisabled = this.draw.isReadonly() || this.draw.isDisabled()
     if (isDisabled) return
@@ -1219,24 +1261,28 @@ export class CommandAdapt {
   }
 
   public insertTableTopRow() {
+    this._redirectToParentChildCell()
     const isReadonly = this.draw.isReadonly()
     if (isReadonly) return
     this.tableOperate.insertTableTopRow()
   }
 
   public insertTableBottomRow() {
+    this._redirectToParentChildCell()
     const isReadonly = this.draw.isReadonly()
     if (isReadonly) return
     this.tableOperate.insertTableBottomRow()
   }
 
   public insertTableLeftCol() {
+    this._redirectToParentChildCell()
     const isReadonly = this.draw.isReadonly()
     if (isReadonly) return
     this.tableOperate.insertTableLeftCol()
   }
 
   public insertTableRightCol() {
+    this._redirectToParentChildCell()
     const isReadonly = this.draw.isReadonly()
     if (isReadonly) return
     this.tableOperate.insertTableRightCol()
@@ -1345,6 +1391,7 @@ export class CommandAdapt {
   }
 
   public tableTdBorderType(payload: TdBorder) {
+    this._redirectToParentChildCell()
     const isReadonly = this.draw.isReadonly()
     if (isReadonly) return
     this.tableOperate.tableTdBorderType(payload)

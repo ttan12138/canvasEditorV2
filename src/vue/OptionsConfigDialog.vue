@@ -124,8 +124,8 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'pageNumber.font', label: '字体', type: 'text' },
       { path: 'pageNumber.color', label: '颜色', type: 'color' },
       { path: 'pageNumber.format', label: '格式', type: 'text' },
-      { path: 'pageNumber.startPageNo', label: '起始页码', type: 'number', min: 1 },
-      { path: 'pageNumber.fromPageNo', label: '起始页', type: 'number', min: 1 },
+      { path: 'pageNumber.startPageNo', label: '起始页码', type: 'number', min: 1, desc: '第一个显示页码的页面上展示的数字' },
+      { path: 'pageNumber.fromPageNo', label: '起始页', type: 'number', min: 0, desc: '从第几页开始显示页码，0 表示第一页；1 表示跳过第一页' },
       { path: 'pageNumber.disabled', label: '禁用', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] }
     ]
   },

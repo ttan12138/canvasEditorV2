@@ -226,7 +226,9 @@ export class RangeManager {
     // 向上查找
     let start = startIndex
     while (start >= 0) {
-      const { pageNo, rowNo } = positionList[start]
+      const position = positionList[start]
+      if (!position) break
+      const { pageNo, rowNo } = position
       let rowArray = rangeRow.get(pageNo)
       if (!rowArray) {
         rowArray = []
@@ -236,6 +238,7 @@ export class RangeManager {
         rowArray.unshift(rowNo)
       }
       const element = elementList[start]
+      if (!element) break
       const preElement = elementList[start - 1]
       if (
         (element.value === ZERO && !element.listWrap) ||
@@ -251,14 +254,17 @@ export class RangeManager {
     if (!isCollapsed) {
       let middle = startIndex + 1
       while (middle < endIndex) {
-        const { pageNo, rowNo } = positionList[middle]
-        let rowArray = rangeRow.get(pageNo)
-        if (!rowArray) {
-          rowArray = []
-          rangeRow.set(pageNo, rowArray)
-        }
-        if (!rowArray.includes(rowNo)) {
-          rowArray.push(rowNo)
+        const position = positionList[middle]
+        if (position) {
+          const { pageNo, rowNo } = position
+          let rowArray = rangeRow.get(pageNo)
+          if (!rowArray) {
+            rowArray = []
+            rangeRow.set(pageNo, rowArray)
+          }
+          if (!rowArray.includes(rowNo)) {
+            rowArray.push(rowNo)
+          }
         }
         middle++
       }
@@ -266,11 +272,12 @@ export class RangeManager {
     // 向下查找
     let end = endIndex
     // 闭合选区&&首字符为换行符时继续向下查找
-    if (isCollapsed && elementList[startIndex].value === ZERO) {
+    if (isCollapsed && elementList[startIndex]?.value === ZERO) {
       end += 1
     }
     while (end < positionList.length) {
       const element = elementList[end]
+      if (!element) break
       const nextElement = elementList[end + 1]
       if (
         (element.value === ZERO && !element.listWrap) ||
@@ -279,7 +286,9 @@ export class RangeManager {
       ) {
         break
       }
-      const { pageNo, rowNo } = positionList[end]
+      const position = positionList[end]
+      if (!position) break
+      const { pageNo, rowNo } = position
       let rowArray = rangeRow.get(pageNo)
       if (!rowArray) {
         rowArray = []
@@ -314,7 +323,8 @@ export class RangeManager {
         if (!~startPositionIndex) {
           startPositionIndex = position.index
         }
-        rangeElementList.push(elementList[p])
+        const element = elementList[p]
+        if (element) rangeElementList.push(element)
       }
     }
     if (!rangeElementList.length) return null
@@ -509,22 +519,26 @@ export class RangeManager {
   /** 当前光标/选区的表格状态；失焦恢复样式时需保留，避免工具栏误判为表格外 */
   private getTableRangeStyle(): Pick<
     IRangeStyle,
-    'isTable' | 'tdBorderTypes' | 'tdSlashTypes'
+    'isTable' | 'isChildTableCell' | 'tdBorderTypes' | 'tdSlashTypes'
   > {
-    const isTable = !!this.position.getPositionContext().isTable
+    const positionContext = this.position.getPositionContext()
+    const isTable = !!positionContext.isTable
     let tdBorderTypes: TdBorder[] | null = null
     let tdSlashTypes: TdSlash[] | null = null
+    let isChildTableCell = false
     if (isTable) {
       const rowCol = this.draw.getTableParticle().getRangeRowCol()
+      const originalElementList = this.draw.getOriginalElementList()
+      const element =
+        this.position.getTableElementByContext(
+          originalElementList,
+          positionContext
+        ) || originalElementList[positionContext.index!]
       if (rowCol) {
         const tdList = rowCol.flat()
-        const positionContext = this.position.getPositionContext()
-        const originalElementList = this.draw.getOriginalElementList()
-        const element =
-          this.position.getTableElementByContext(
-            originalElementList,
-            positionContext
-          ) || originalElementList[positionContext.index!]
+        isChildTableCell = tdList.some(
+          td => td.hasChild || td.isChildTableCell
+        )
         const borderTypeList = element
           ? tdList.map(td =>
               this.draw
@@ -542,9 +556,15 @@ export class RangeManager {
         tdSlashTypes = Object.values(TdSlash).filter(type =>
           tdList.every(td => td.slashTypes?.includes(type))
         )
+      } else {
+        const td =
+          element?.trList?.[positionContext.trIndex!]?.tdList[
+            positionContext.tdIndex!
+          ]
+        isChildTableCell = !!(td?.hasChild || td?.isChildTableCell)
       }
     }
-    return { isTable, tdBorderTypes, tdSlashTypes }
+    return { isTable, isChildTableCell, tdBorderTypes, tdSlashTypes }
   }
 
   public setRangeStyle() {
@@ -599,7 +619,8 @@ export class RangeManager {
     // 组信息
     const groupIds = curElement.groupIds || null
     // 表格单元格边框/斜线状态：仅当所有选中单元格都具备时才视为选中
-    const { isTable, tdBorderTypes, tdSlashTypes } = this.getTableRangeStyle()
+    const { isTable, isChildTableCell, tdBorderTypes, tdSlashTypes } =
+      this.getTableRangeStyle()
     // 扩展字段
     const extension = curElement.extension ?? null
     const rangeStyle: IRangeStyle = {
@@ -626,6 +647,7 @@ export class RangeManager {
       groupIds,
       textDecoration,
       isTable,
+      isChildTableCell,
       tdBorderTypes,
       tdSlashTypes,
       extension

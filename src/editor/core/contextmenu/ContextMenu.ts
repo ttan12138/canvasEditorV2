@@ -200,6 +200,18 @@ export class ContextMenu {
     }
     // 受控目标 td：嵌套表格取最外层子单元格整体
     const conditionTarget = this.position.getConditionTdByContext(positionContext)
+    // 右键命中子表容器或子表内部生成的单元格
+    const currentTd = isTable
+      ? this.position.getTableTdByContext(
+          this.draw.getOriginalElementList(),
+          positionContext
+        )
+      : null
+    const isInChildTableCell = !!(
+      currentTd?.hasChild ||
+      currentTd?.isChildTableCell ||
+      conditionTarget?.td?.hasChild
+    )
     // 是否存在跨行/列
     const isCrossRowCol = isTable && !!crossRowCol
     // 当前元素
@@ -230,6 +242,7 @@ export class ContextMenu {
       isCrossRowCol,
       zone,
       isInTable: isTable,
+      isInChildTableCell,
       trIndex: trIndex ?? null,
       tdIndex: tdIndex ?? null,
       tableElement,
