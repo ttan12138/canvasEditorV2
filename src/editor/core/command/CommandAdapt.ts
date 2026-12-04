@@ -75,6 +75,7 @@ import {
   IEditorResult,
   IEditorText,
   IFocusOption,
+  IPlaceholderStyleSyncTarget,
   ISetValueOption,
   IUpdateOption
 } from '../../interface/Editor'
@@ -435,12 +436,18 @@ export class CommandAdapt {
     )
   }
 
-  // 选中占位符文字设置字体/字号/行高时，按配置把变更样式同步到：
-  // 1) 当前占位符控件内的全部文字；2) 开启联动时其他关联占位符的全部文字。
-  // 同时写入控件默认样式，供后续值替换/占位符重建继续使用。
-  private syncPlaceholderTextStyle(selection: IElement[]) {
+  // 选中占位符文字设置字体/字号/行高时，始终把本次变更写入当前控件配置，
+  // 保证导出 JSON 再导入（占位符字符会被重建）后仍保留样式；
+  // 同时按配置把变更同步到当前控件全部文字及关联占位符。
+  private syncPlaceholderTextStyle(
+    selection: IElement[],
+    changedTargets: IPlaceholderStyleSyncTarget[] = [
+      'font',
+      'size',
+      'lineHeight'
+    ]
+  ) {
     const rules = this.options.placeholderStyleSync
-    if (!rules?.length) return
     const placeholderElements = selection.filter(
       el =>
         !!el.controlId &&
@@ -463,12 +470,30 @@ export class CommandAdapt {
       if (appliedControls.has(id)) continue
       appliedControls.add(id)
       const rule = findPlaceholderStyleRule(rules, element.control!.placeholder!)
-      if (!rule?.single) continue
-      // 从刚刚被修改的占位符字符读取样式；不能要求整段占位符样式一致，
-      // 否则局部选区修改时永远同步不到变更样式
-      const style = getPlaceholderTextStyle(
-        placeholderElements.filter(el => el.controlId === id)
+      const currentElements = placeholderElements.filter(
+        el => el.controlId === id
       )
+      // 从刚刚被修改的字符读取样式；不能要求整段样式一致，
+      // 否则局部选区修改时永远同步不到变更样式
+      const style = getPlaceholderTextStyle(currentElements)
+      const hasPlaceholderChar = currentElements.some(
+        el => el.controlComponent === ControlComponent.PLACEHOLDER
+      )
+      if (hasPlaceholderChar || rule?.single) {
+        // 当前控件自身记住本次变更；同步规则只决定额外扩散范围
+        const persistProperties = getPlaceholderControlProperties(
+          style,
+          changedTargets
+        )
+        if (Object.keys(persistProperties).length) {
+          updates.set(id, {
+            id,
+            properties: persistProperties,
+            isSubmitHistory: false
+          })
+        }
+      }
+      if (!rule?.single) continue
       const singleTargets = rule.singleTargets ?? []
       const singleElementProperties = getPlaceholderTextStyleProperties(
         style,
@@ -486,9 +511,10 @@ export class CommandAdapt {
         singleTargets
       )
       if (Object.keys(singleControlProperties).length) {
+        const existingProperties = updates.get(id)?.properties ?? {}
         updates.set(id, {
           id,
-          properties: singleControlProperties,
+          properties: { ...existingProperties, ...singleControlProperties },
           isSubmitHistory: false
         })
       }
@@ -587,7 +613,7 @@ export class CommandAdapt {
       selection.forEach(el => {
         el.font = payload
       })
-      this.syncPlaceholderTextStyle(selection)
+      this.syncPlaceholderTextStyle(selection, ['font'])
       this.draw.render({ isSetCursor: false })
     } else {
       let isSubmitHistory = true
@@ -665,7 +691,7 @@ export class CommandAdapt {
       isExistUpdate = true
     })
     if (isExistUpdate) {
-      this.syncPlaceholderTextStyle(changeElementList)
+      this.syncPlaceholderTextStyle(changeElementList, ['size'])
       this.draw.render(renderOption)
     }
   }
@@ -729,7 +755,7 @@ export class CommandAdapt {
     })
     if (isExistUpdate) {
       // 工具栏加减字号也要把占位符文字的新样式记录到控件配置
-      this.syncPlaceholderTextStyle(changeElementList)
+      this.syncPlaceholderTextStyle(changeElementList, ['size'])
       this.draw.render(renderOption)
     }
   }
@@ -792,7 +818,7 @@ export class CommandAdapt {
     })
     if (isExistUpdate) {
       // 工具栏加减字号也要把占位符文字的新样式记录到控件配置
-      this.syncPlaceholderTextStyle(changeElementList)
+      this.syncPlaceholderTextStyle(changeElementList, ['size'])
       this.draw.render(renderOption)
     }
   }
@@ -1175,8 +1201,17 @@ export class CommandAdapt {
   }
 
   public title(payload: TitleLevel | null) {
-    const isDisabled = this.draw.isReadonly() || this.draw.isDisabled()
-    if (isDisabled) return
+    const isReadonly = this.draw.isReadonly()
+    const isDisabledDraw = this.draw.isDisabled()
+    const isDisabled = isReadonly || isDisabledDraw
+    if (isDisabled) {
+      // 表单模式下，选区落在同一控件内（含 POSTFIX 锚点）允许设置标题
+      const allowByFormControl =
+        this.draw.getMode() === EditorMode.FORM &&
+        !isDisabledDraw &&
+        this.isFormatAllowedInFormMode()
+      if (!allowByFormControl) return
+    }
     const { startIndex, endIndex } = this.range.getRange()
     if (!~startIndex && !~endIndex) return
     const elementList = this.draw.getElementList()
@@ -1217,13 +1252,29 @@ export class CommandAdapt {
 
   public list(listType: ListType | null, listStyle?: ListStyle) {
     const isReadonly = this.draw.isReadonly()
-    if (isReadonly) return
+    const isDisabledDraw = this.draw.isDisabled()
+    if (isReadonly || isDisabledDraw) {
+      // 表单模式下，选区落在同一控件内（含 POSTFIX 锚点）允许设置列表
+      const allowByFormControl =
+        this.draw.getMode() === EditorMode.FORM &&
+        !isDisabledDraw &&
+        this.isFormatAllowedInFormMode()
+      if (!allowByFormControl) return
+    }
     this.draw.getListParticle().setList(listType, listStyle)
   }
 
   public rowFlex(payload: RowFlex) {
     const isReadonly = this.draw.isReadonly()
-    if (isReadonly) return
+    const isDisabledDraw = this.draw.isDisabled()
+    if (isReadonly || isDisabledDraw) {
+      // 表单模式下，选区落在同一控件内（含 POSTFIX 锚点）允许设置对齐
+      const allowByFormControl =
+        this.draw.getMode() === EditorMode.FORM &&
+        !isDisabledDraw &&
+        this.isFormatAllowedInFormMode()
+      if (!allowByFormControl) return
+    }
     const { startIndex, endIndex } = this.range.getRange()
     if (!~startIndex && !~endIndex) return
     const paragraphElementList = this.range.getRangeParagraphElementList()
@@ -1237,13 +1288,22 @@ export class CommandAdapt {
 
   public rowMargin(payload: number) {
     const isReadonly = this.draw.isReadonly()
-    if (isReadonly) return
+    const isDisabledDraw = this.draw.isDisabled()
+    const isDisabled = isReadonly || isDisabledDraw
+    if (isDisabled) {
+      // 表单模式下，选区落在同一控件内（含 POSTFIX 锚点）允许调整行高
+      const allowByFormControl =
+        this.draw.getMode() === EditorMode.FORM &&
+        !isDisabledDraw &&
+        this.isFormatAllowedInFormMode()
+      if (!allowByFormControl) return
+    }
     const { startIndex, endIndex } = this.range.getRange()
     if (!~startIndex && !~endIndex) return
     const paragraphElementList = this.range.getRangeParagraphElementList()
     if (!paragraphElementList) return
     this.draw.setElementProperty(paragraphElementList, { rowMargin: payload })
-    this.syncPlaceholderTextStyle(paragraphElementList)
+    this.syncPlaceholderTextStyle(paragraphElementList, ['lineHeight'])
     // 光标定位
     const isSetCursor = startIndex === endIndex
     const curIndex = isSetCursor ? endIndex : startIndex
@@ -1418,22 +1478,6 @@ export class CommandAdapt {
       rowCount: td.rowspan || 1,
       colCount: td.colspan || 1
     }
-    console.log('[splitCellDiag] getCurrentTableCellSize', {
-      result,
-      context: {
-        isTable: positionContext.isTable,
-        index: positionContext.index,
-        trIndex: positionContext.trIndex,
-        tdIndex: positionContext.tdIndex
-      },
-      td: {
-        id: td.id,
-        rowIndex: td.rowIndex,
-        colIndex: td.colIndex,
-        rowspan: td.rowspan,
-        colspan: td.colspan
-      }
-    })
     return result
   }
 

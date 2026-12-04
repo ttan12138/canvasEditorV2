@@ -82,7 +82,10 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   }
   // 是否是选区拖拽
   if (!host.isAllowDrag) {
-    if (!isReadonly && range.startIndex !== range.endIndex) {
+    // 表单模式允许从静态单元格发起拖拽：目标可编辑时按复制处理
+    const canStartDrag =
+      !isReadonly || draw.getMode() === EditorMode.FORM
+    if (canStartDrag && range.startIndex !== range.endIndex) {
       const isPointInRange = rangeManager.getIsPointInRange(
         evt.offsetX,
         evt.offsetY

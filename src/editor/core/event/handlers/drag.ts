@@ -1,11 +1,18 @@
 import { ImageDisplay } from '../../../dataset/enum/Common'
+import { EditorMode } from '../../../dataset/enum/Editor'
 import { ElementType } from '../../../dataset/enum/Element'
 import { findParent } from '../../../utils'
 import { CanvasEvent } from '../CanvasEvent'
+import { isDragTargetEditable } from './dragEditability'
 
 function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
-  const isReadonly = draw.isReadonly()
+  // 表单模式下静态单元格是合法的复制源，不能用当前选区的只读状态拦截
+  const isInternalDrag = !!(host.isAllowDrag && host.cacheRange)
+  const isReadonly =
+    isInternalDrag && draw.getMode() === EditorMode.FORM
+      ? false
+      : draw.isReadonly()
   if (isReadonly) return
   evt.preventDefault()
   // 非编辑器区禁止拖放
@@ -37,6 +44,8 @@ function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
     rangeManager.setRange(curIndex, curIndex)
     position.setCursorPosition(positionList[curIndex])
   }
+  // 表单模式只接受可编辑单元格作为拖放目标
+  if (!isDragTargetEditable(draw)) return
   const cursor = draw.getCursor()
   const {
     cursor: { dragColor, dragWidth, dragFloatImageDisabled }

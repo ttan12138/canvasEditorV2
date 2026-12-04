@@ -312,11 +312,6 @@ const openSplitCell = () => {
     defaultRowCount: size.rowCount,
     defaultColCount: size.colCount,
     onConfirm: ({ rowCount, colCount }) => {
-      console.log('[splitCellDiag] toolbar confirm', {
-        defaultSize: size,
-        rowCount,
-        colCount
-      })
       command.splitTableCell({ rowCount, colCount })
     }
   })

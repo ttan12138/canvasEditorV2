@@ -1216,40 +1216,6 @@ export class TableOperate {
     const oldColspan = Math.max(1, curTd.colspan || 1)
     const rowCount = Math.max(1, Math.min(20, Math.floor(payload.rowCount || 1)))
     const colCount = Math.max(1, Math.min(20, Math.floor(payload.colCount || 1)))
-    console.log('[splitCellDiag] enter splitTableCell', {
-      payload,
-      rowCount,
-      colCount,
-      oldRowspan,
-      oldColspan,
-      context: {
-        isTable: positionContext.isTable,
-        index,
-        trIndex,
-        tdIndex,
-        tableId: positionContext.tableId,
-        trId: positionContext.trId,
-        tdId: positionContext.tdId,
-        tablePath: positionContext.tablePath
-      },
-      resolvedElementId: element.id,
-      resolvedIsFallback: !this.position.getTableElementByContext(
-        originalElementList,
-        positionContext
-      ),
-      curTr: { id: curTr.id, tdCount: curTr.tdList.length },
-      curTd: {
-        id: curTd.id,
-        rowIndex: curTd.rowIndex,
-        colIndex: curTd.colIndex,
-        trIndex: curTd.trIndex,
-        tdIndex: curTd.tdIndex,
-        rowspan: curTd.rowspan,
-        colspan: curTd.colspan,
-        valueCount: curTd.value?.length ?? 0,
-        valuePreview: curTd.value?.slice(0, 3).map(item => item.value)
-      }
-    })
     if (rowCount === 1 && colCount === 1) {
       if (oldRowspan > 1 || oldColspan > 1) this.cancelMergeTableCell()
       return
@@ -1261,29 +1227,6 @@ export class TableOperate {
     const originalValue = curTd.value
     const colgroup = element.colgroup || (element.colgroup = [])
     const trList = element.trList || []
-    const snapshot = (stage: string) => {
-      const data = {
-        startRow,
-        startCol,
-        colgroup: element.colgroup?.map(item => item.width),
-        rows: (element.trList || []).map((tr, rowIndex) => ({
-          rowIndex,
-          id: tr.id,
-          height: tr.height,
-          tds: tr.tdList.map(td => ({
-            id: td.id,
-            rowIndex: td.rowIndex,
-            colIndex: td.colIndex,
-            rowspan: td.rowspan,
-            colspan: td.colspan,
-            firstValue: td.value?.[0]?.value
-          }))
-        }))
-      }
-      console.log(`[splitCellDiag] ${stage}`, JSON.stringify(data))
-    }
-    snapshot('before')
-
     const origXBounds: number[] = [0]
     for (const item of colgroup) {
       origXBounds.push(origXBounds[origXBounds.length - 1] + (item.width || 0))
@@ -1368,16 +1311,6 @@ export class TableOperate {
         .filter(value => value < startY - 3 || value > endY + 3)
         .concat(yIndexes)
     )
-    console.log('[splitCellDiag] coordinateBounds', JSON.stringify({
-      startX,
-      endX,
-      startY,
-      endY,
-      xIndexes,
-      yIndexes,
-      finalXBounds,
-      finalYBounds
-    }))
 
     const findBoundIndex = (bounds: number[], value: number): number => {
       let best = 0
@@ -1483,11 +1416,9 @@ export class TableOperate {
       }
     }
 
-    let filledGapCount = 0
     for (let r = 0; r < newTrList.length; r++) {
       for (let c = 0; c < newColgroup.length; c++) {
         if (newGrid[r][c]) continue
-        filledGapCount++
         const tdId = getUUID()
         newGrid[r][c] = {
           id: tdId,
@@ -1533,15 +1464,6 @@ export class TableOperate {
     }
     element.trList = newTrList
     element.colgroup = newColgroup
-    snapshot('afterRebuild')
-    console.log('[splitCellDiag] newCells', JSON.stringify({
-      inserted: rowCount * colCount,
-      firstCellId,
-      firstCellIndex,
-      filledGapCount,
-      firstCellValue: newTrList[startRowIndex]?.tdList[firstCellIndex]?.value?.[0]?.value
-    }))
-
     this.position.setPositionContext(
       this.position.buildTablePositionContext(
         positionContext,
@@ -1551,7 +1473,6 @@ export class TableOperate {
       )
     )
     this.draw.render()
-    snapshot('afterRender')
     this.tableTool.render()
   }
 

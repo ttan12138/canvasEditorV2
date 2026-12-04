@@ -1,6 +1,7 @@
 import { ZERO } from '../../../dataset/constant/Common'
 import { ulStyleMapping } from '../../../dataset/constant/List'
 import { ElementType } from '../../../dataset/enum/Element'
+import { EditorMode } from '../../../dataset/enum/Editor'
 import { KeyMap } from '../../../dataset/enum/KeyMap'
 import { ListStyle, ListType, UlStyle } from '../../../dataset/enum/List'
 import { DeepRequired } from '../../../interface/Common'
@@ -29,9 +30,19 @@ export class ListParticle {
     this.options = draw.getOptions()
   }
 
+  private isAllowedInFormMode(): boolean {
+    if (this.draw.getMode() !== EditorMode.FORM) return false
+    if (this.draw.isDisabled()) return false
+    const control = this.draw.getControl()
+    return (
+      control.getIsRangeWithinControlIgnorePostfix() ||
+      control.isSelectionContainsFullControl()
+    )
+  }
+
   public setList(listType: ListType | null, listStyle?: ListStyle) {
     const isReadonly = this.draw.isReadonly()
-    if (isReadonly) return
+    if (isReadonly && !this.isAllowedInFormMode()) return
     const { startIndex, endIndex } = this.range.getRange()
     if (!~startIndex && !~endIndex) return
     // 需要改变的元素列表
@@ -61,7 +72,7 @@ export class ListParticle {
 
   public unsetList() {
     const isReadonly = this.draw.isReadonly()
-    if (isReadonly) return
+    if (isReadonly && !this.isAllowedInFormMode()) return
     const { startIndex, endIndex } = this.range.getRange()
     if (!~startIndex && !~endIndex) return
     // 需要改变的元素列表

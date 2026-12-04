@@ -333,4 +333,35 @@ describe('占位符样式同步', () => {
       rowMargin: 12
     })
   })
+
+  it('无同步配置时，占位符字体变更导出 JSON 再导入仍保留', () => {
+    const ctx = buildContext([])
+    destroy = ctx.destroy
+    const range = placeholderRange(ctx.draw, 'c1')
+    ctx.command.executeSetRange(range.start, range.end)
+    ctx.command.executeFont('RoundtripFont')
+
+    const exported = JSON.parse(
+      JSON.stringify(ctx.draw.getValue())
+    ) as ReturnType<Draw['getValue']>
+    const controlElement = exported.data.main.find(
+      el => el.control?.placeholder === '姓名'
+    )
+    expect(controlElement?.control?.placeholderFont).toBe('RoundtripFont')
+
+    const restored = JSON.parse(
+      JSON.stringify(exported.data.main)
+    ) as IElement[]
+    formatElementList(restored, {
+      editorOptions: ctx.draw.getOptions(),
+      isForceCompensation: true
+    })
+    const placeholders = restored.filter(
+      el =>
+        el.control?.placeholder === '姓名' &&
+        el.controlComponent === ControlComponent.PLACEHOLDER
+    )
+    expect(placeholders.length).toBeGreaterThan(0)
+    expect(placeholders.every(el => el.font === 'RoundtripFont')).toBe(true)
+  })
 })

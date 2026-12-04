@@ -36,7 +36,7 @@ canvasEditorV2（main 分支）单元测试覆盖率补齐活动（目标：把�
 - 最终全量：`118 files / 939 tests` 全绿，`All files 80.87 | 70.31 | 86.18 | 82.22`（statements/branches/functions/lines）；branches 仍 70.31 未达 80。
 - 关键增量：`tests/core/event/handlersDeep.test.ts`（mousedown 21.9→92.8、mouseup 33→93.7）、`tests/core/event/keydownDeep.test.ts`（backspace→95.9、left→94、right→99、updown→~95）。手法：`vi.mock` 掉 `controlImageDrag`，用 `uni()/stub()` Proxy mock 造 draw/position/range/control，`positionResult` 与 host 缓存状态按分支正交组合，每个 case 新建 env 并 try/catch，覆盖率取执行路径并集。**事件层 handler 用轻量 mock 比真实 Editor 矩阵 ROI 高得多**（真实矩阵 OOM 且只到 ~37%）。
 - 中途还新增：`handlersMatrix.test.ts`、`ControlMatrix.test.ts`、`element.deep.test.ts`、`misc/SmallModules.test.ts`、`misc/MediumModules.test.ts`。
-- 遗留债：`pnpm run type:check` 有 57 个 TS 错误，全在此前补测的测试文件（controlFacade/option/worker/* 等），非本轮引入；`eslint .` 另有 4 个未使用变量的预存错误（Area/RichTextParticles/Ruler/ZoneTip）。本轮两个新文件 `eslint` 0 error。
+- 遗留债（2026-11-09 快照）：当时 `pnpm run type:check` 有 57 个 TS 错误，全在此前补测的测试文件（controlFacade/option/worker/* 等），非本轮引入；`eslint .` 另有 4 个未使用变量的预存错误（Area/RichTextParticles/Ruler/ZoneTip）。本轮两个新文件 `eslint` 0 error。当前状态需重新跑命令确认。
 - 环境：删除 `tmpcov*` 目录（每个 373 文件）会触发审批守卫并被取消，临时报告目录与日志仍保留在工作区。
 
 说明：draw/ 粒子/框架类用 mock ctx 廉价覆盖大量渲染分支，是抬升总覆盖率最有效的方向；纯工具与控件只能小幅抬升。要持续大幅抬升总数字，重点是逐轮啃 draw/ 大文件（TableOperate 1150行/DatePicker 937行/TableParticle 855行/TablePaging 733行/LaTexUtils 1196行 等）。
@@ -44,5 +44,7 @@ canvasEditorV2（main 分支）单元测试覆盖率补齐活动（目标：把�
 **Why:** 提升回归安全性，覆盖此前为 0 / 极低的控件子类代码。
 **How to apply:** 续做交互层单测时，沿用现有 `makeEnv` 模板；对控件值 / 边界做断言时，务必遵守"feedback_canvasEditorV2_control_testing"里的游标与 POSTFIX 规则。
 
-环境运行注意：本环境对"长时进程"和"批量删除 500+ 文件"有守卫，跑完整 vitest coverage（含临时 dir 清理）会被回收 / 杀掉。→ 用 `Start-Process` 后台执行并把输出重定向到日志文件（`*> xxx.log`），再轮询读取，避免前台长时等待被中断；Windows PowerShell 下 `tail` 不可用，用 `Get-Content` 读日志。
+环境运行注意：
+- 本环境对"长时进程"和"批量删除 500+ 文件"有守卫，跑完整 vitest coverage（含临时 dir 清理）会被回收 / 杀掉。→ 用 `Start-Process` 后台执行并把输出重定向到日志文件（`*> xxx.log`），再轮询读取，避免前台长时等待被中断；Windows PowerShell 下 `tail` 不可用，用 `Get-Content` 读日志。
+- **vitest 4.1.11 suite 上下文坑（2026-12-04）**：`vitest run <任意测试文件>` 会在 `tests/setup.ts:48` 的 `afterEach` 抛 `Vitest failed to find the current suite` / `Tests: no tests`，**所有测试文件（含未改动的）都失败**。这是 vitest 4.x 与 setupFiles 里直接调用 `afterEach` 的兼容问题，非代码改动引入。→ 遇到此报错先跑一个未改动的测试文件确认是否同样失败；若同样失败则记为环境问题，不要误判为本次改动导致，改用 `npm run lint` / `npm run type:check` 做主要验证。
 **覆盖率避坑**：默认 `coverage/` 目录已累积 500+ 文件，vitest 收尾的 `V8CoverageProvider.clean`（删除旧报告）会触发"批量删除 500+"守卫并中断，**导致覆盖率表不打印**。→ 跑覆盖率时改用全新报告目录 `pnpm exec vitest run <tests> --coverage --coverage.reportsDirectory=tmpcov`（tmpcov 首次为空，clean 无可删文件，不会触发守卫；用完 `Remove-Item tmpcov -Recurse` 即可，其文件数 <500 安全）。切勿手动删除 `coverage/`（517 文件会触发守卫）。

@@ -178,6 +178,8 @@ function threeClick(host: CanvasEvent) {
   if (!cursorPosition) return
   const { index } = cursorPosition
   const elementList = draw.getElementList()
+  // 区域/上下文切换后，缓存的游标索引可能已不在当前元素列表内，直接跳过
+  if (index < 0 || index >= elementList.length) return
   // 判断是否是零宽字符
   let upCount = 0
   let downCount = 0

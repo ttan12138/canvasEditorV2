@@ -13,8 +13,14 @@ import {
   formatElementList,
   visitElementTree
 } from '../../../utils/element'
+import { applyPlaceholderPasteStyle } from '../../../utils/placeholderStyleSync'
 import { CanvasEvent } from '../CanvasEvent'
 import { applyControlImageSort } from './controlImageDrag'
+import {
+  isDragSourceWritable,
+  isDragTargetEditable,
+  isSameDragPositionContext
+} from './dragEditability'
 import {
   resetCellSelectCursor,
   updateCellSelectCursor
@@ -120,7 +126,23 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
     const cacheElementList = host.cacheElementList!
     const cachePositionList = host.cachePositionList!
     const cachePositionContext = host.cachePositionContext
-    const range = rangeManager.getRange()
+    // RangeManager 会原地更新 getRange() 返回的对象，跨单元格删除源内容时
+    // 必须快照目标选区，否则恢复上下文后会把源单元格的表格索引带到目标。
+    const range = deepClone(rangeManager.getRange())
+    // 表单模式目标必须是可编辑单元格
+    if (!isDragTargetEditable(draw)) {
+      host.mousedown(evt)
+      return
+    }
+    const isSourceWritable = isDragSourceWritable(
+      draw,
+      cacheElementList,
+      cacheRange
+    )
+    const isSameContext = isSameDragPositionContext(
+      cachePositionContext,
+      positionContext
+    )
     // 缓存选区的信息
     const isCacheRangeCollapsed = cacheRange.startIndex === cacheRange.endIndex
     // 选区闭合时，起始位置向前移动一位进行扩选
@@ -184,7 +206,8 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
       cacheEndIndex + 1
     )
     const isContainControl = dragElementList.find(element => element.controlId)
-    if (isContainControl) {
+    // 复制拖拽不删除源内容，无需保持源控件结构完整
+    if (isContainControl && isSourceWritable) {
       // 仅允许 (最前/后元素不是控件 || 在控件前后 || 文本控件且是值) 拖拽
       const cacheStartElement = cacheElementList[cacheStartIndex + 1]
       const cacheEndElement = cacheElementList[cacheEndIndex]
@@ -216,10 +239,11 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
     // 格式化元素
     const control = draw.getControl()
     const elementList = draw.getElementList()
-    // 是否排除控件属性（1.不包含控件 2.新位置在控件内 3.选区不包含完整控件）
+    // 是否排除控件属性（复制拖拽始终排除；移动时按原规则判断）
     const isOmitControlAttr =
+      !isSourceWritable ||
       !isContainControl ||
-      !!elementList[range.startIndex].controlId ||
+      !!elementList[range.startIndex]?.controlId ||
       !control.getIsElementListContainFullControl(dragElementList)
     const editorOptions = draw.getOptions()
     // 元素属性复制（1.文本提取样式及相关上下文 2.非文本排除相关上下文）
@@ -254,6 +278,12 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
     formatElementContext(elementList, replaceElementList, range.startIndex, {
       editorOptions: draw.getOptions()
     })
+    applyPlaceholderPasteStyle(
+      draw.getOptions().placeholderStyleSync,
+      elementList,
+      range.startIndex,
+      replaceElementList
+    )
     visitElementTree(replaceElementList, element => {
       delete element.trace
     })
@@ -268,9 +298,10 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
     let rangeStart = range.startIndex
     let rangeEnd = rangeStart + replaceLength
     const activeControl = control.getActiveControl()
+    const targetControlId = activeControl?.getElement()?.controlId
     if (
       activeControl &&
-      cacheElementList[rangeStart].controlComponent !== ControlComponent.POSTFIX
+      elementList[rangeStart]?.controlComponent !== ControlComponent.POSTFIX
     ) {
       rangeEnd = activeControl.setValue(replaceElementList)
       rangeStart = rangeEnd - replaceLength
@@ -300,13 +331,30 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
       cacheEndElement.controlId &&
       cacheEndElement.controlComponent !== ControlComponent.POSTFIX
     ) {
-      rangeManager.replaceRange({
-        ...cacheRange,
-        startIndex: cacheRangeStartIndex,
-        endIndex: cacheRangeEndIndex
-      })
-      control.getActiveControl()?.cut()
-    } else {
+      if (isSourceWritable && isSameContext) {
+        rangeManager.replaceRange({
+          ...cacheRange,
+          startIndex: cacheRangeStartIndex,
+          endIndex: cacheRangeEndIndex
+        })
+        control.getActiveControl()?.cut()
+      } else if (isSourceWritable && cachePositionContext) {
+        // 跨单元格拖拽：dragover 已将上下文切到目标单元格，
+        // 删除源内容前必须切回源上下文并激活源控件，否则会删错位置。
+        position.setPositionContext(deepClone(cachePositionContext))
+        rangeManager.replaceRange({
+          ...cacheRange,
+          startIndex: cacheRangeStartIndex,
+          endIndex: cacheRangeEndIndex
+        })
+        control.initControl()
+        control.getActiveControl()?.cut()
+        // 恢复目标上下文，后续选区/渲染都以目标单元格为准
+        position.setPositionContext(deepClone(positionContext))
+        rangeManager.replaceRange(range)
+        control.initControl()
+      }
+    } else if (isSourceWritable) {
       // td不可删除判断
       let isTdElementDeletable = true
       if (cachePositionContext?.isTable) {
@@ -385,10 +433,15 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
     draw.render({
       isSetCursor: false
     })
-    // 控件值变更回调
+    // 控件值变更回调：目标控件与源控件可能是不同单元格的两个控件
     if (activeControl) {
       control.emitControlContentChange()
-    } else if (cacheStartElement.controlId) {
+    }
+    if (
+      isSourceWritable &&
+      cacheStartElement.controlId &&
+      cacheStartElement.controlId !== targetControlId
+    ) {
       control.emitControlContentChange({
         context: {
           range: cacheRange,

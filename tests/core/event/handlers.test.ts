@@ -399,6 +399,18 @@ describe('click 处理器', () => {
     setCursor(editor, 1)
     expect(() => click.threeClick(host)).not.toThrow()
   })
+
+  it('threeClick 在游标索引越界时不抛错', () => {
+    const { host, editor } = makeEditor(simpleData)
+    setCursor(editor, 1)
+    const position = host.getDraw().getPosition()
+    const cursorPosition = position.getCursorPosition()!
+    position.setCursorPosition({
+      ...cursorPosition,
+      index: cursorPosition.index + 100
+    })
+    expect(() => click.threeClick(host)).not.toThrow()
+  })
 })
 
 describe('copy / cut', () => {
