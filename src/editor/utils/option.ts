@@ -70,7 +70,7 @@ import {
 } from '../dataset/enum/Editor'
 import { defaultBadgeOption } from '../dataset/constant/Badge'
 import { IBadgeOption } from '../interface/Badge'
-import { defaultModeRuleOption, defaultAnnotationOption, defaultFocusPlaceholderOption } from '../dataset/constant/Editor'
+import { defaultModeRuleOption, defaultAnnotationOption, defaultFocusPlaceholderOption, defaultPlaceholderStyleSync } from '../dataset/constant/Editor'
 import { IGraffitiOption } from '../interface/Graffiti'
 import { defaultGraffitiOption } from '../dataset/constant/Graffiti'
 import { IWhiteSpaceOption } from '../interface/WhiteSpace'
@@ -323,6 +323,8 @@ export function mergeOption(
     spellcheck: spellcheckOptions,
     annotation: annotationOptions,
     focusPlaceholder: focusPlaceholderOptions,
+    placeholderStyleSync:
+      options.placeholderStyleSync ?? defaultPlaceholderStyleSync,
     defaultPlaceholderKeys:
       options.defaultPlaceholderKeys ?? defaultPlaceholderKeyGroups
   }

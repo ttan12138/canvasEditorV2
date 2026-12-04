@@ -1,5 +1,10 @@
 import { DeepRequired } from '../../interface/Common'
-import { IAnnotationStyle, IFocusPlaceholderOption, IModeRule } from '../../interface/Editor'
+import {
+  IAnnotationStyle,
+  IFocusPlaceholderOption,
+  IModeRule,
+  IPlaceholderStyleSyncRule
+} from '../../interface/Editor'
 
 export const EDITOR_COMPONENT = 'editor-component'
 export const EDITOR_PREFIX = 'ce'
@@ -36,3 +41,6 @@ export const defaultFocusPlaceholderOption: Readonly<
   modes: [],
   isFocus: true
 }
+
+// 占位符样式同步默认关闭：列表为空
+export const defaultPlaceholderStyleSync: IPlaceholderStyleSyncRule[] = []

@@ -7,6 +7,7 @@ export async function cut(host: CanvasEvent) {
   const { startIndex, endIndex } = rangeManager.getRange()
   if (!~startIndex && !~endIndex) return
   if (draw.isReadonly() || !rangeManager.getIsCanInput()) return
+  if (draw.getControl().isSinglePlaceholderCellAllSelected()) return
 
   const elementList = draw.getElementList()
   let start = startIndex

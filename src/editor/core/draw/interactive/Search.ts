@@ -1,7 +1,7 @@
 import { ZERO } from '../../../dataset/constant/Common'
 import { TEXTLIKE_ELEMENT_TYPE } from '../../../dataset/constant/Element'
 import { ControlComponent } from '../../../dataset/enum/Control'
-import { EditorContext } from '../../../dataset/enum/Editor'
+import { EditorContext, EditorMode } from '../../../dataset/enum/Editor'
 import { ElementType } from '../../../dataset/enum/Element'
 import { IEditorOption } from '../../../interface/Editor'
 import { IElement, IElementPosition } from '../../../interface/Element'
@@ -394,11 +394,50 @@ export class Search {
     ctx.restore()
   }
 
+  /** 同一处匹配的字符数，用于把多字符匹配整组删除 */
+  private getMatchGroupSize(matchList: ISearchResult[], index: number): number {
+    const groupId = matchList[index].groupId
+    let size = 1
+    while (
+      index + size < matchList.length &&
+      matchList[index + size].groupId === groupId
+    ) {
+      size++
+    }
+    return size
+  }
+
+  /** 表单模式只允许替换「可编辑占位符」的内容（VALUE 元素且控件可编辑） */
+  private isEditableControlMatch(match: ISearchResult): boolean {
+    const elementList = this.draw.getOriginalElementList()
+    let targetElementList: IElement[] = elementList
+    if (match.type === EditorContext.TABLE) {
+      const { tableIndex, trIndex, tdIndex } = match
+      targetElementList =
+        elementList[tableIndex!]?.trList?.[trIndex!]?.tdList?.[tdIndex!]
+          ?.value ?? []
+    }
+    const element = targetElementList[match.index]
+    if (!element?.controlId) return false
+    if (element.controlComponent !== ControlComponent.VALUE) return false
+    return element.control?.editable !== false && !element.control?.disabled
+  }
+
   public replace(payload: string, option?: IReplaceOption) {
-    const isReadonly = this.draw.isReadonly()
+    const mode = this.draw.getMode()
+    // 表单模式下光标通常不在控件内，isReadonly() 会返回 true；
+    // 这里放行，改由「仅替换可编辑占位符内容」控制替换范围。
+    const isReadonly =
+      mode === EditorMode.FORM ? false : this.draw.isReadonly()
     if (isReadonly) return
     if (payload === undefined || payload === null) return
     let matchList = this.getSearchMatchList()
+    // 表单模式过滤后序号会变化，记录当前导航匹配用于「逐个替换」精确定位
+    const navigateGroupId =
+      this.searchMatchList[this.searchNavigateIndex ?? 0]?.groupId ?? null
+    if (mode === EditorMode.FORM) {
+      matchList = matchList.filter(match => this.isEditableControlMatch(match))
+    }
     // 替换搜索项
     const replaceIndex = option?.index
     if (isNumber(replaceIndex)) {
@@ -411,7 +450,14 @@ export class Search {
           last.push(match)
         }
       })
-      matchList = matchGroup[replaceIndex]
+      if (mode === EditorMode.FORM && navigateGroupId) {
+        const currentIndex = matchGroup.findIndex(
+          group => group[0].groupId === navigateGroupId
+        )
+        matchList = currentIndex >= 0 ? matchGroup[currentIndex] : []
+      } else {
+        matchList = matchGroup[replaceIndex]
+      }
     }
     if (!matchList?.length) return
     const isDesignMode = this.draw.isDesignMode()
@@ -454,10 +500,14 @@ export class Search {
           continue
         }
         if (payload === '') {
-          this.draw.spliceElementList(tableElementList, curIndex, 1)
-          tableDiffCount--
-          if (!~firstMatchIndex) {
-            firstMatchIndex = m
+          if (curGroupId !== match.groupId) {
+            const groupSize = this.getMatchGroupSize(matchList, m)
+            this.draw.spliceElementList(tableElementList, curIndex, groupSize)
+            tableDiffCount -= groupSize
+            if (!~firstMatchIndex) {
+              firstMatchIndex = m
+            }
+            curGroupId = match.groupId
           }
           continue
         }
@@ -497,10 +547,14 @@ export class Search {
           continue
         }
         if (payload === '') {
-          this.draw.spliceElementList(elementList, curIndex, 1)
-          pageDiffCount--
-          if (!~firstMatchIndex) {
-            firstMatchIndex = m
+          if (curGroupId !== match.groupId) {
+            const groupSize = this.getMatchGroupSize(matchList, m)
+            this.draw.spliceElementList(elementList, curIndex, groupSize)
+            pageDiffCount -= groupSize
+            if (!~firstMatchIndex) {
+              firstMatchIndex = m
+            }
+            curGroupId = match.groupId
           }
           continue
         }
@@ -552,9 +606,10 @@ export class Search {
       })
     }
     this.draw.getRange().setRange(firstIndex, firstIndex)
-    // 重新渲染
+    // 重新渲染：只定位光标，不抢搜索/替换输入框的焦点
     this.draw.render({
-      curIndex: firstIndex
+      curIndex: firstIndex,
+      isFocus: false
     })
   }
 
@@ -603,7 +658,9 @@ export class Search {
           targetElementList,
           startIndex,
           matchGroup.length,
-          { tdDeletable }
+          // 搜索匹配已做过可替换校验，这里不能再被表单模式/控件规则筛掉部分字符，
+          // 否则替换为空时会只删掉匹配组的第一个字符。
+          { tdDeletable, isIgnoreDeletedRule: true }
         ) || []
       const sourceElement = deleteElementList[0]
       if (!sourceElement) continue
@@ -649,7 +706,8 @@ export class Search {
     }
     this.draw.getRange().setRange(firstReplacedIndex, firstReplacedIndex)
     this.draw.render({
-      curIndex: firstReplacedIndex
+      curIndex: firstReplacedIndex,
+      isFocus: false
     })
   }
 }

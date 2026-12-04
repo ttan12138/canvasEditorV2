@@ -8,11 +8,13 @@ import { IElement } from '../../../interface/Element'
 import { IRangeElementStyle } from '../../../interface/Range'
 import { splitText } from '../../../utils'
 import { formatElementContext } from '../../../utils/element'
+import { applyPlaceholderPasteStyle } from '../../../utils/placeholderStyleSync'
 import { CanvasEvent } from '../CanvasEvent'
 
 export function input(data: string, host: CanvasEvent) {
   const draw = host.getDraw()
   if (draw.isReadonly() || draw.isDisabled()) return
+  if (draw.getControl().isSinglePlaceholderCellAllSelected()) return
   const position = draw.getPosition()
   const cursorPosition = position.getCursorPosition()
   if (!data || !cursorPosition) return
@@ -82,6 +84,12 @@ export function input(data: string, host: CanvasEvent) {
     }
     return newElement
   })
+  applyPlaceholderPasteStyle(
+    draw.getOptions().placeholderStyleSync,
+    elementList,
+    endIndex,
+    inputData
+  )
   // 留痕记录：新增元素打标
   draw.getTraceParticle().markElementListInserted(inputData)
   // 控件-移除placeholder

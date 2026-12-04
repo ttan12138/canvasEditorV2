@@ -29,6 +29,7 @@ import {
   ISetControlRowFlexOption,
   ISetControlValueOption,
   IControlPlaceholderValue,
+  IControlPlaceholderStyleRule,
   IReplaceControlValueOption,
   IReplaceControlValueItem,
   IReplaceControlResult
@@ -1149,7 +1150,9 @@ export class Control {
     elementList?: IElement[]
   ): IControlPlaceholderStyle | null {
     const hasStyle = (style: IControlPlaceholderStyle | null) =>
-      style?.font !== undefined || style?.size !== undefined
+      style?.font !== undefined ||
+      style?.size !== undefined ||
+      style?.rowMargin !== undefined
     if (elementList) {
       const localStyle = getControlPlaceholderStyle(elementList, id)
       if (hasStyle(localStyle)) return localStyle
@@ -1203,7 +1206,10 @@ export class Control {
         controlComponent: ControlComponent.PLACEHOLDER,
         color: placeholderColor,
         size: placeholderStyle?.size ?? this.options.placeholder.size,
-        font: placeholderStyle?.font ?? this.options.placeholder.font
+        font: placeholderStyle?.font ?? this.options.placeholder.font,
+        rowMargin:
+          startElement.control?.placeholderLineHeight ??
+          placeholderStyle?.rowMargin
       }
       formatElementContext(elementList, [newElement], startIndex, {
         editorOptions: this.options
@@ -1690,7 +1696,9 @@ export class Control {
             if (
               (valueElement.controlComponent === ControlComponent.VALUE ||
                 valueElement.controlComponent === ControlComponent.PLACEHOLDER) &&
-              !isElementTraceDeleted(valueElement)
+              !isElementTraceDeleted(valueElement) &&
+              // 批注内容已按 annotation 配置/最后文字样式定好字号，不能被占位符样式覆盖
+              !valueElement.annotation
             ) {
               if (placeholderStyle.font) {
                 valueElement.font = placeholderStyle.font
@@ -1842,6 +1850,172 @@ export class Control {
     collect(this.draw.getOriginalMainElementList())
     collect(this.draw.getFooterElementList())
     return result
+  }
+
+  /** 按控件 id 读取其占位符名 */
+  public getPlaceholderByControlId(id: string): string | null {
+    let placeholder: string | null = null
+    const collect = (list: IElement[]) => {
+      for (const element of list) {
+        if (element.type === ElementType.TABLE && element.trList) {
+          for (const tr of element.trList) {
+            for (const td of tr.tdList) collect(td.value)
+          }
+          continue
+        }
+        if (element.controlId === id && element.control?.placeholder) {
+          placeholder = element.control.placeholder
+          return
+        }
+      }
+    }
+    collect(this.draw.getHeaderElementList())
+    if (placeholder) return placeholder
+    collect(this.draw.getOriginalMainElementList())
+    if (placeholder) return placeholder
+    collect(this.draw.getFooterElementList())
+    return placeholder
+  }
+
+  /** 读取控件上的占位符样式同步配置 */
+  public getPlaceholderStyleRuleById(
+    id: string
+  ): IControlPlaceholderStyleRule | null {
+    let rule: IControlPlaceholderStyleRule | null = null
+    const collect = (list: IElement[]) => {
+      for (const element of list) {
+        if (element.type === ElementType.TABLE && element.trList) {
+          for (const tr of element.trList) {
+            for (const td of tr.tdList) collect(td.value)
+          }
+          continue
+        }
+        if (
+          element.controlId === id &&
+          element.control?.placeholderStyleRule
+        ) {
+          rule = element.control.placeholderStyleRule
+          return
+        }
+      }
+    }
+    collect(this.draw.getHeaderElementList())
+    if (rule) return rule
+    collect(this.draw.getOriginalMainElementList())
+    if (rule) return rule
+    collect(this.draw.getFooterElementList())
+    return rule
+  }
+
+  /** 按占位符名收集控件 id（用于联动样式同步） */
+  public getControlIdsByPlaceholders(placeholders: string[]): string[] {
+    const result: string[] = []
+    const collect = (list: IElement[]) => {
+      for (const element of list) {
+        if (element.type === ElementType.TABLE && element.trList) {
+          for (const tr of element.trList) {
+            for (const td of tr.tdList) collect(td.value)
+          }
+          continue
+        }
+        const placeholder = element.control?.placeholder
+        const id = element.controlId
+        if (
+          id &&
+          placeholder &&
+          placeholders.includes(placeholder) &&
+          !result.includes(id)
+        ) {
+          result.push(id)
+        }
+      }
+    }
+    collect(this.draw.getHeaderElementList())
+    collect(this.draw.getOriginalMainElementList())
+    collect(this.draw.getFooterElementList())
+    return result
+  }
+
+  /** 光标所在表格单元格是否只包含一个占位符控件（无论是否有值） */
+  public getSinglePlaceholderTdInfo(): {
+    tableId?: string
+    trIndex: number
+    tdIndex: number
+    startIndex: number
+    endIndex: number
+  } | null {
+    const position = this.draw.getPosition()
+    const context = position.getPositionContext()
+    if (!context.isTable) return null
+    const td = position.getTableTdByContext(
+      this.draw.getOriginalElementList(),
+      context
+    )
+    if (!td?.value?.length) return null
+    const controlIds = new Set<string>()
+    // 占位符无值时为 PLACEHOLDER，有值时为 VALUE，二者都视为有效占位符内容；
+    // CHECKBOX/RADIO 等其它控件不属于此场景。
+    let hasPlaceholderOrValue = false
+    for (const element of td.value) {
+      if (
+        element.controlComponent === ControlComponent.PLACEHOLDER ||
+        element.controlComponent === ControlComponent.VALUE
+      ) {
+        hasPlaceholderOrValue = true
+      }
+      if (!element.controlId) {
+        if (element.value && element.value !== ZERO) return null
+        continue
+      }
+      controlIds.add(element.controlId)
+    }
+    if (!hasPlaceholderOrValue || controlIds.size !== 1) return null
+    return {
+      tableId: context.tableId,
+      trIndex: context.trIndex ?? td.trIndex ?? 0,
+      tdIndex: context.tdIndex ?? td.tdIndex ?? 0,
+      startIndex: 0,
+      endIndex: td.value.length - 1
+    }
+  }
+
+  /** 当前选区是否完整覆盖“单占位符单元格”的全部内容 */
+  public isSinglePlaceholderCellAllSelected(): boolean {
+    const info = this.getSinglePlaceholderTdInfo()
+    if (!info) return false
+    const cellSelection = this.draw.getRange().getCellSelection()
+    if (
+      cellSelection &&
+      cellSelection.tableId === info.tableId &&
+      cellSelection.startTrIndex === info.trIndex &&
+      cellSelection.startTdIndex === info.tdIndex &&
+      cellSelection.endTrIndex === info.trIndex &&
+      cellSelection.endTdIndex === info.tdIndex
+    ) {
+      return true
+    }
+    const range = this.draw.getRange().getRange()
+    // 鼠标在单元格内拖拽选区时 setRange 未带表格上下文，此时仅校验局部索引；
+    // 通过 API 或 Ctrl+A 设置的选区带表格上下文，需同时校验 tableId 与 td/tr 索引，
+    // 避免同一表格内其它单元格的局部索引区间误命中。
+    if (range.tableId !== undefined) {
+      if (
+        range.tableId !== info.tableId ||
+        (range.startTdIndex !== undefined &&
+          range.startTdIndex !== info.tdIndex) ||
+        (range.endTdIndex !== undefined && range.endTdIndex !== info.tdIndex) ||
+        (range.startTrIndex !== undefined &&
+          range.startTrIndex !== info.trIndex) ||
+        (range.endTrIndex !== undefined && range.endTrIndex !== info.trIndex)
+      ) {
+        return false
+      }
+    }
+    return (
+      range.startIndex >= 0 &&
+      range.startIndex <= info.startIndex &&
+      range.endIndex >= info.endIndex
+    )
   }
 
   // ============ 需求 4/5：按 placeholder 查找并替换控件值 ============
@@ -2089,7 +2263,10 @@ export class Control {
     }
   }
 
-  public setPropertiesListById(payload: ISetControlProperties[]) {
+  public setPropertiesListById(
+    payload: ISetControlProperties[],
+    options: { isSilent?: boolean } = {}
+  ) {
     if (!payload.length) return
     let isExistUpdate = false
     let isExistSubmitHistory = false
@@ -2163,7 +2340,7 @@ export class Control {
         pageComponentData[<keyof Omit<IEditorData, 'graffiti'>>key]!
       setProperties(elementList)
     }
-    if (!isExistUpdate) return
+    if (!isExistUpdate || options.isSilent) return
     // 强制更新
     for (const key in pageComponentData) {
       const pageComponentKey = <keyof Omit<IEditorData, 'graffiti'>>key

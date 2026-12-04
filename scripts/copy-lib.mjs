@@ -4,9 +4,8 @@ import path from 'node:path'
 const libDir = path.resolve('lib')
 const dest = [
   'D:\\dataup\\gitsvn\\cvnet\\src\\crealife\\canvasEditor',
-  'D:\\dataup\\gitsvn\\CrealifeReport\\src\\crealifecomp\\canvasEditor'
+  'D:\\dataup\\test\\CrealifeReport\\src\\crealifecomp\\canvasEditor'
 ]
-
 // cvnet 目录中需保留的非构建产物文件
 const keep = new Set(['canvas-editor.js', 'index.vue', 'mock.js'])
 

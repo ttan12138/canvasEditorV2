@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, provide, ref, useSlots, watch } from 'vue'
+import { computed, nextTick, provide, ref, useSlots, watch } from 'vue'
 import type {
   IEditorData,
   IEditorOption,
   IElement,
   IRegisterContextMenu
 } from '../editor'
-import { EditorMode } from '../editor'
+import { EditorMode, KeyMap } from '../editor'
 import type { IPositionContext } from '../editor/interface/Position'
 import type { IConditionBlock } from '../editor/interface/Condition'
 import { EDITOR_CONTEXT_KEY, type EditorContext, type ICellConfigApi } from './context'
@@ -100,6 +100,123 @@ if (props.autoFocus) {
 
 const command = computed(() => editor.value?.command ?? null)
 
+// Ctrl+F 搜索：核心引擎只提供搜索命令，由 Vue 包装层负责调出搜索面板
+const searchPanelOpen = ref(false)
+const searchKeyword = ref('')
+const replaceKeyword = ref('')
+const searchResult = ref('')
+const searchInputRef = ref<HTMLInputElement | null>(null)
+const replaceInputRef = ref<HTMLInputElement | null>(null)
+// 与官网示例一致：正则/忽略大小写默认开启，选区内查找默认关闭
+const isRegEnable = ref(true)
+const isIgnoreCase = ref(true)
+const showSearchPanel = computed(
+  () => searchPanelOpen.value && props.mode !== EditorMode.READONLY
+)
+
+const refreshSearchResult = () => {
+  const info = command.value?.getSearchNavigateInfo()
+  searchResult.value = info ? `${info.index}/${info.count}` : ''
+}
+
+const emitSearch = () => {
+  // 查找始终覆盖全文，不限制在当前选区
+  command.value?.executeSearch(searchKeyword.value || null, {
+    isRegEnable: isRegEnable.value,
+    isIgnoreCase: isIgnoreCase.value,
+    isLimitSelection: false
+  })
+  refreshSearchResult()
+}
+
+const replaceSearch = (all: boolean) => {
+  if (!searchKeyword.value || searchKeyword.value === replaceKeyword.value) return
+  const info = all ? null : command.value?.getSearchNavigateInfo()
+  if (!all && (!info || !info.count)) return
+  if (all) {
+    command.value?.executeReplace(replaceKeyword.value)
+  } else {
+    // 只替换当前导航到的那一处
+    command.value?.executeReplace(replaceKeyword.value, {
+      index: Math.max((info?.index ?? 1) - 1, 0)
+    })
+  }
+  // 替换后重新计算匹配数，并把当前位置保持在原序号（原来的下一处会移到这里）
+  emitSearch()
+  if (!all) {
+    for (let i = 0; i < (info?.index ?? 0); i++) {
+      command.value?.executeSearchNavigateNext()
+    }
+    refreshSearchResult()
+  }
+  nextTick(() => replaceInputRef.value?.focus())
+}
+
+const openSearchPanel = (keyword?: string) => {
+  if (props.mode === EditorMode.READONLY) return
+  searchPanelOpen.value = true
+  if (keyword !== undefined) {
+    searchKeyword.value = keyword
+    emitSearch()
+  }
+  nextTick(() => {
+    searchInputRef.value?.focus()
+    searchInputRef.value?.select()
+  })
+}
+
+const closeSearchPanel = () => {
+  searchPanelOpen.value = false
+  searchKeyword.value = ''
+  replaceKeyword.value = ''
+  searchResult.value = ''
+  command.value?.executeSearch(null)
+}
+
+const navigateSearch = (step: 1 | -1) => {
+  if (step > 0) {
+    command.value?.executeSearchNavigateNext()
+  } else {
+    command.value?.executeSearchNavigatePre()
+  }
+  refreshSearchResult()
+}
+
+const onSearchKeydown = (evt: KeyboardEvent) => {
+  if (evt.key === 'Enter') {
+    evt.preventDefault()
+    navigateSearch(1)
+  } else if (evt.key === 'Escape') {
+    evt.preventDefault()
+    closeSearchPanel()
+  }
+}
+
+const onReplaceKeydown = (evt: KeyboardEvent) => {
+  if (evt.key === 'Enter') {
+    evt.preventDefault()
+    replaceSearch(false)
+  } else if (evt.key === 'Escape') {
+    evt.preventDefault()
+    closeSearchPanel()
+  }
+}
+
+watch([searchKeyword, isRegEnable, isIgnoreCase], () => {
+  if (searchPanelOpen.value) emitSearch()
+})
+
+onReady(instance => {
+  instance.register.shortcutList([
+    {
+      key: KeyMap.F,
+      mod: true,
+      isGlobal: true,
+      callback: cmd => openSearchPanel(cmd.getRangeText() || '')
+    }
+  ])
+})
+
 // 护眼模式：文档背景使用 #cfe8cc；文档以外的空白区域使用 #d7e7da（由根节点 .eye-care 控制）
 const EYE_CARE_DOC_BG = '#cfe8cc'
 const NORMAL_DOC_BG = '#FFFFFF'
@@ -143,6 +260,8 @@ defineExpose({
   setConditions: (payload?: IConditionBlock[]) => setConditions(payload),
   applyConditions: () => applyConditions(),
   focus: () => editor.value?.command.executeFocus(),
+  /** 调出内置搜索面板（Ctrl+F 走同一入口） */
+  openSearch: () => openSearchPanel(),
   /** 切换编辑器模式：编辑 / 表单 / 只读 */
   setMode: (mode: EditorMode) => editor.value?.command.executeMode(mode),
   /** 需求3：获取所有带 placeholder 的文本控件值 */
@@ -193,10 +312,10 @@ defineExpose({
   ) =>
     editor.value
       ? setControlsEditableByPlaceholders(
-          editor.value.command,
-          names,
-          editable
-        )
+        editor.value.command,
+        names,
+        editable
+      )
       : 0,
   /** 需求11（补充）：一键设置全部图片控件可编辑/不可编辑，返回命中数量 */
   setAllImageControlsEditable: (editable: boolean) =>
@@ -213,10 +332,10 @@ defineExpose({
   ) =>
     editor.value
       ? setImageControlConfigByPlaceholder(
-          editor.value.command,
-          name,
-          config
-        )
+        editor.value.command,
+        name,
+        config
+      )
       : 0,
   /** 护眼模式：enabled=true 时文档背景 #cfe8cc、文档外空白区 #d7e7da */
   setEyeCareMode,
@@ -255,6 +374,26 @@ defineExpose({
       :range-style="rangeStyle" :page-info="pageInfo" />
     <EditorToolbar v-if="mode === EditorMode.EDIT && !$slots.toolbar" />
     <EditorToolbar v-if="mode === EditorMode.FORM" simplified />
+    <div v-if="showSearchPanel" class="canvas-editor__search">
+      <div class="canvas-editor__search-row">
+        <input ref="searchInputRef" v-model="searchKeyword" class="canvas-editor__search-input" type="text"
+          placeholder="搜索文档内容" aria-label="搜索文档内容" @keydown="onSearchKeydown" />
+        <span class="canvas-editor__search-result">{{ searchResult }}</span>
+        <button type="button" class="canvas-editor__search-nav" title="上一个" @click="navigateSearch(-1)">‹</button>
+        <button type="button" class="canvas-editor__search-nav" title="下一个" @click="navigateSearch(1)">›</button>
+        <button type="button" class="canvas-editor__search-close" title="关闭搜索" @click="closeSearchPanel">×</button>
+      </div>
+      <div class="canvas-editor__search-row">
+        <input ref="replaceInputRef" v-model="replaceKeyword" class="canvas-editor__search-input" type="text"
+          placeholder="替换为" aria-label="替换为" @keydown="onReplaceKeydown" />
+        <button type="button" class="canvas-editor__search-replace" title="替换当前匹配" @click="replaceSearch(false)">替换</button>
+        <button type="button" class="canvas-editor__search-replace" title="替换全部匹配" @click="replaceSearch(true)">全部替换</button>
+      </div>
+      <div class="canvas-editor__search-row canvas-editor__search-options">
+        <label><input v-model="isRegEnable" type="checkbox" />正则</label>
+        <label><input v-model="isIgnoreCase" type="checkbox" />忽略大小写</label>
+      </div>
+    </div>
     <div class="canvas-editor__body">
       <div ref="containerRef" class="canvas-editor__container" v-bind="$attrs" />
       <!-- 右栏：默认插槽（对话框/浮层类子组件）与内置调试面板，均通过 useEditorContext 注入编辑器实例 -->
@@ -283,6 +422,96 @@ defineExpose({
 .canvas-editor.eye-care .canvas-editor__body,
 .canvas-editor.eye-care .canvas-editor__container {
   background-color: #d7e7da;
+}
+
+.canvas-editor__search {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #d9dde5;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+}
+
+.canvas-editor__search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.canvas-editor__search-input {
+  box-sizing: border-box;
+  width: 180px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #dcdee2;
+  border-radius: 4px;
+  font-size: 12px;
+  outline: none;
+}
+
+.canvas-editor__search-input:focus {
+  border-color: #4991f2;
+}
+
+.canvas-editor__search-result {
+  min-width: 42px;
+  color: #606266;
+  font-size: 12px;
+  text-align: center;
+}
+
+.canvas-editor__search-nav,
+.canvas-editor__search-close {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #303133;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.canvas-editor__search-nav:hover,
+.canvas-editor__search-close:hover {
+  background: #f0f2f5;
+}
+
+.canvas-editor__search-replace {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #d9dde5;
+  border-radius: 4px;
+  background: #f5f7fa;
+  color: #303133;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.canvas-editor__search-replace:hover {
+  border-color: #4991f2;
+  color: #4991f2;
+}
+
+.canvas-editor__search-options {
+  gap: 12px;
+  color: #606266;
+  font-size: 12px;
+}
+
+.canvas-editor__search-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
 }
 
 .canvas-editor__body {

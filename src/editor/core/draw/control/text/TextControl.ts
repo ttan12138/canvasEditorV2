@@ -181,6 +181,11 @@ export class TextControl implements IControlInstance {
       formatElementContext(elementList, [newElement], startIndex, {
         editorOptions: this.options
       })
+      // formatElementContext 在锚点缺少行属性时会删除目标同名字段；
+      // 粘贴/输入显式传入的行高需保留，否则占位符行高同步丢失
+      if (data[i].rowMargin !== undefined) {
+        newElement.rowMargin = data[i].rowMargin
+      }
       draw.getTraceParticle().markElementListInserted([newElement])
       draw.spliceElementList(elementList, start + i, 0, [newElement])
     }

@@ -208,6 +208,36 @@ export class TablePaging {
         }
         return { fit, hasRemaining, consumedHeight }
       }
+      // 跨行合并单元格的内容行边界是否落在表格行边界中间：
+      // 若首行按表格行边界切页，而合并单元格首条内容行更高，则首片段窗口只能切到半行，
+      // 续页无论上移还是裁剪都会丢文字顶部/底部，应整行移到下一页再按完整行绘制。
+      const hasRowspanContentLineCrossing = (trIndex: number) => {
+        const rowBoundary = trHeightPrefix[trIndex + 1]
+        for (const td of rowspanTdList) {
+          if (td.rowIndex! > trIndex) continue
+          if (td.rowIndex! + td.rowspan <= trIndex) continue
+          const relativeBoundary = rowBoundary - td.y!
+          if (
+            relativeBoundary <= TOL_DOC ||
+            relativeBoundary >= td.height! - TOL_DOC
+          ) {
+            continue
+          }
+          const prefix = this.tableParticle.getTdRowDocPrefix(td)
+          // prefix[k] 是第 k 行底；内容行区间是 [prefix[k - 1], prefix[k]]。
+          // 判断表格行边界是否落在某条内容行内部，必须用相邻两条边界。
+          for (let k = 1; k < prefix.length; k++) {
+            if (
+              prefix[k - 1] < relativeBoundary - TOL_DOC &&
+              prefix[k] > relativeBoundary + TOL_DOC
+            ) {
+              return true
+            }
+          }
+        }
+        return false
+      }
+      const firstRowContentCrossing = hasRowspanContentLineCrossing(0)
       // 表格起始槽位：分页符或当前页容不下第一行时移至下一槽位（可行内拆分则留在当前页）
       let fragPageNo = pageNo
       let fragColumn = currentColumn
@@ -221,6 +251,14 @@ export class TablePaging {
         fragColumn = row.columnIndex
         fragPageHeight = this.draw.getMainOuterHeight(fragPageNo, curDirection)
       }
+      const tableExceedsCurrentPage =
+        fragPageHeight + rowMarginHeight + element.height! * scale >
+        curPageLimit
+      // 仅当本页剩余高度不足以跨过首行后的下一个表格行边界时，才会把跨行内容行切成半行。
+      const firstRowBoundaryWouldCut =
+        firstRowContentCrossing &&
+        (curPageLimit - fragPageHeight - rowMarginHeight) / scale <
+          (trHeightPrefix[2] ?? trHeightPrefix[1] + defaultSize) - TOL_DOC
       // 片段槽位推进：分栏时优先换栏，否则换页
       const advanceFragSlot = () => {
         if (isColumnEnabled && fragColumn < columnCount - 1) {
@@ -239,7 +277,8 @@ export class TablePaging {
         advanceFragSlot()
       } else if (
         fragPageHeight + trList![0].height! * scale + rowMarginHeight >
-        curPageLimit
+          curPageLimit ||
+        (firstRowBoundaryWouldCut && tableExceedsCurrentPage)
       ) {
         const firstTrAvailable = curPageLimit - fragPageHeight - rowMarginHeight
         const { fit, hasRemaining, consumedHeight } = canSplitMidRow(0)

@@ -119,7 +119,8 @@ export function openConditionConfigDialog(
       value: (existing?.values || []).map(item => item.key).join(', '),
       placeholder: '例如：_TYPE_, _STATUS_',
       keyPickerMode: 'appendList',
-      options: placeholderOptions
+      options: placeholderOptions,
+      currentPlaceholders: command.getDistinctPlaceholders()
     },
     {
       type: 'select',
@@ -154,7 +155,8 @@ export function openConditionConfigDialog(
             '函数里除了直接写变量名，还能用 values——它是原始列表，如 [{key: "_TYPE_", value: 1}]。',
           options: FUNCTION_TEMPLATES
         }
-      ]
+      ],
+      currentPlaceholderField: 'keys'
     }
   ]
   new Dialog({

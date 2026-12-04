@@ -926,14 +926,29 @@ export function setControlContentByPlaceholder(
   const { mode, options } = payload
   const editorOptions = command.getOptions()
   const ann = editorOptions.annotation || {}
+  // 空串/0 是默认配置里的「未设置」哨兵，需继续回退到编辑器默认色/背景/字体/字号
+  const pickString = (...values: (string | undefined)[]): string =>
+    values.find(value => !!value) ?? ''
+  const pickSize = (...values: (number | undefined)[]): number =>
+    values.find(value => !!value) ?? editorOptions.defaultSize
   // 样式解析：调用参数 > 编辑器 annotation 选项 > 文档默认色/背景/字体/字号
-  const color = options?.color ?? ann.color ?? editorOptions.defaultColor
-  const backgroundColor =
-    options?.backgroundColor ??
-    ann.backgroundColor ??
+  const color = pickString(
+    options?.color,
+    ann.color,
+    editorOptions.defaultColor
+  )
+  const backgroundColor = pickString(
+    options?.backgroundColor,
+    ann.backgroundColor,
     editorOptions.background.color
-  const font = options?.font ?? ann.font ?? editorOptions.defaultFont
-  const size = options?.size ?? ann.size ?? editorOptions.defaultSize
+  )
+  const font = pickString(options?.font, ann.font, editorOptions.defaultFont)
+  const size = pickSize(options?.size, ann.size, editorOptions.defaultSize)
+  // 仅「显式配置」的字体/字号才覆盖原文样式；空串/0 视为未设置
+  const explicitFont = pickString(options?.font, ann.font) || undefined
+  const explicitSize =
+    (options?.size ? options.size : undefined) ??
+    (ann.size ? ann.size : undefined)
 
   // 下一次设置：先清除上一次批注样式
   command.executeClearAnnotation?.()
@@ -947,17 +962,46 @@ export function setControlContentByPlaceholder(
   }
   if (!pairs.length) return
 
+  // 追加内容默认继承「当前最后一个文字」的样式，而非首字符或文档默认值
+  const getBaseStyle = (id: string) => {
+    const elements = command.getControlValue({ id })?.[0]?.elementList ?? []
+    const reversed = [...elements].reverse()
+    const anchor =
+      reversed.find(element => element.value && (element.font || element.size)) ??
+      reversed.find(element => element.value) ??
+      elements[elements.length - 1]
+    return {
+      color: anchor?.annotationOrigin?.color ?? anchor?.color,
+      highlight: anchor?.annotationOrigin?.highlight ?? anchor?.highlight,
+      font: anchor?.annotationOrigin?.font ?? anchor?.font,
+      size: anchor?.annotationOrigin?.size ?? anchor?.size
+    }
+  }
+
   const buildNew = (id: string, text: string): IElement[] => {
-    // 控件占位符文字的字体/字号是最高优先级，缺省才用 options/annotation
+    // 显式配置的批注字体/字号优先；未设置时沿用最后一个文字的样式，
+    // 再退到占位符样式与编辑器默认值。
     const placeholderStyle = command.getControlPlaceholderStyle?.({ id })
+    const base = getBaseStyle(id)
+    const appliedFont =
+      explicitFont ?? base.font ?? placeholderStyle?.font ?? font
+    const appliedSize =
+      explicitSize ?? base.size ?? placeholderStyle?.size ?? size
+    const origin = {
+      color: base.color,
+      highlight: base.highlight,
+      font: appliedFont,
+      size: appliedSize
+    }
     return splitText(text).map(ch => ({
       value: ch,
       color,
       // 文本背景色由 highlight 承载
       highlight: backgroundColor,
-      font: placeholderStyle?.font ?? font,
-      size: placeholderStyle?.size ?? size,
-      annotation: true
+      font: appliedFont,
+      size: appliedSize,
+      annotation: true,
+      annotationOrigin: origin
     }))
   }
 
@@ -983,9 +1027,15 @@ export function setControlContentByPlaceholder(
       // mode=1，或 mode=2 时光标不在占位符内（回退到 1）：基于已有内容末尾追加
       const results = command.getControlValue({ id })
       const currentText = results?.[0]?.value ?? results?.[0]?.innerText ?? ''
-      const existing: IElement[] = splitText(currentText).map(ch => ({
-        value: ch
-      }))
+      const styledElements = results?.[0]?.elementList
+      // 沿用已有元素的字体/字号等样式，不能只取纯文本重建，否则小字号会丢失
+      const existing: IElement[] = styledElements?.length
+        ? styledElements.map(element => ({
+            ...element,
+            annotation: undefined,
+            annotationOrigin: undefined
+          }))
+        : splitText(currentText).map(ch => ({ value: ch }))
       command.executeSetControlValue({
         id,
         value: [...existing, ...buildNew(id, text)]

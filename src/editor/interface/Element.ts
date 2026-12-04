@@ -38,6 +38,13 @@ export interface IElementStyle {
   highlight?: string
   /** 临时批注标记：由 setControlContentByPlaceholder 追加的内容，样式为临时态，会在聚焦/再次设置/打印/获取值前被清除 */
   annotation?: boolean
+  /** 批注前的原始样式快照；清除批注时按此恢复，避免把内容自身的字号/字体重置成文档默认值 */
+  annotationOrigin?: {
+    color?: string
+    highlight?: string
+    font?: string
+    size?: number
+  }
   italic?: boolean
   underline?: boolean
   strikeout?: boolean

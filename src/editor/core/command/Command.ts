@@ -133,6 +133,7 @@ export class Command {
   public executeLocationControl: CommandAdapt['locationControl']
   public executeScrollToPlaceholder: CommandAdapt['scrollToPlaceholder']
   public getDistinctPlaceholders: CommandAdapt['getDistinctPlaceholders']
+  public getControlIdsByPlaceholders: CommandAdapt['getControlIdsByPlaceholders']
   public executeInsertControl: CommandAdapt['insertControl']
   public executeJumpControl: CommandAdapt['jumpControl']
   public executeUpdateOptions: CommandAdapt['updateOptions']
@@ -671,6 +672,8 @@ export class Command {
     this.getGroupRectList = adapt.getGroupRectList.bind(adapt)
     this.getContainer = adapt.getContainer.bind(adapt)
     this.getDistinctPlaceholders = adapt.getDistinctPlaceholders.bind(adapt)
+    this.getControlIdsByPlaceholders =
+      adapt.getControlIdsByPlaceholders.bind(adapt)
     this.getTitleValue = adapt.getTitleValue.bind(adapt)
     this.getPositionContextByEvent = adapt.getPositionContextByEvent.bind(adapt)
     this.getPositionContext = adapt.getPositionContext.bind(adapt)

@@ -44,6 +44,8 @@ export interface IDrawRowPayload {
   startIndex: number
   innerWidth: number
   zone?: EditorZone
+  /** 当前绘制的是表格单元格内容 */
+  isInTable?: boolean
   isDrawLineBreak?: boolean
   isDrawWhiteSpace?: boolean
   isDrawRange?: boolean

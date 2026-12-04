@@ -16,6 +16,15 @@ import { end } from './end'
 export function keydown(evt: KeyboardEvent, host: CanvasEvent) {
   if (host.isComposing) return
   const draw = host.getDraw()
+  // 单占位符单元格内容已全选时禁止进一步编辑（删除、移动光标、粘贴等），
+  // 仅保留复制与 ESC 退出态
+  if (draw.getControl().isSinglePlaceholderCellAllSelected()) {
+    const isCopy = isMod(evt) && evt.key.toLocaleLowerCase() === KeyMap.C
+    if (!isCopy && evt.key !== KeyMap.ESC) {
+      evt.preventDefault()
+      return
+    }
+  }
   // 键盘事件逻辑分发
   if (evt.key === KeyMap.Backspace) {
     backspace(evt, host)

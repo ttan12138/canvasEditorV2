@@ -183,6 +183,35 @@ export class CanvasEvent {
   }
 
   public selectAll() {
+    // 光标在仅含一个占位符的单元格内时，全选该单元格全部内容
+    const singlePlaceholderCell =
+      this.draw.getControl().getSinglePlaceholderTdInfo()
+    if (singlePlaceholderCell) {
+      const { tableId, trIndex, tdIndex, startIndex, endIndex } =
+        singlePlaceholderCell
+      this.range.setRange(
+        startIndex,
+        endIndex,
+        tableId,
+        tdIndex,
+        tdIndex,
+        trIndex,
+        trIndex
+      )
+      this.range.setCellSelection({
+        tableId: tableId!,
+        startTrIndex: trIndex,
+        startTdIndex: tdIndex,
+        endTrIndex: trIndex,
+        endTdIndex: tdIndex
+      })
+      this.draw.render({
+        isSubmitHistory: false,
+        isSetCursor: false,
+        isCompute: false
+      })
+      return
+    }
     // 光标在表格内时选择整个表格
     if (this.position.getPositionContext().isTable) {
       this.draw.getTableOperate().tableSelectAll()

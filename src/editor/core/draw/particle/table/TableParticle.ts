@@ -51,6 +51,12 @@ export class TableParticle {
   private tdLineDocPrefixCache: WeakMap<IRow[], number[]>
   // 片段单元格枚举缓存（片段对象随每次渲染重建，命中/绘制高频复用）
   private fragmentTdListCache: WeakMap<ITableRowFragment, ITd[]>
+  // 单元格可见行切片缓存：位置计算与绘制必须拿到同一批行对象，
+  // 否则 fragmentPosition 会被不同片段写在同一原始行上造成重叠
+  private tdFragmentRowListCache: WeakMap<
+    ITd,
+    WeakMap<ITableRowFragment, { rowList: IRow[]; startIndex: number; startRowIndex: number }>
+  >
 
   constructor(draw: Draw) {
     this.draw = draw
@@ -59,6 +65,7 @@ export class TableParticle {
     this.fragmentContentHeightCache = new WeakMap()
     this.tdLineDocPrefixCache = new WeakMap()
     this.fragmentTdListCache = new WeakMap()
+    this.tdFragmentRowListCache = new WeakMap()
   }
 
   public getTrListGroupByCol(payload: ITr[]): ITr[] {
@@ -99,10 +106,12 @@ export class TableParticle {
     const curTrList = element.trList!
     // 非跨列直接返回光标所在单元格
     if (!isCrossRowCol) {
-      return [[curTrList[trIndex!].tdList[tdIndex!]]]
+      const td = curTrList[trIndex!]?.tdList?.[tdIndex!]
+      return td ? [[td]] : null
     }
-    let startTd = curTrList[startTrIndex!].tdList[startTdIndex!]
-    let endTd = curTrList[endTrIndex!].tdList[endTdIndex!]
+    let startTd = curTrList[startTrIndex!]?.tdList?.[startTdIndex!]
+    let endTd = curTrList[endTrIndex!]?.tdList?.[endTdIndex!]
+    if (!startTd || !endTd) return null
     // 交换起始位置
     if (startTd.x! > endTd.x! || startTd.y! > endTd.y!) {
       ;[startTd, endTd] = [endTd, startTd]
@@ -543,19 +552,39 @@ export class TableParticle {
   public getTdVisibleRowListByWindow(
     td: ITd,
     windowStart: number,
-    windowEnd: number
+    windowEnd: number,
+    fragment?: ITableRowFragment
   ): { rowList: IRow[]; startIndex: number; startRowIndex: number } {
+    const cache = fragment
+      ? this.tdFragmentRowListCache.get(td) ??
+        new WeakMap<
+          ITableRowFragment,
+          { rowList: IRow[]; startIndex: number; startRowIndex: number }
+        >()
+      : null
+    if (fragment && cache) {
+      const cached = cache.get(fragment)
+      if (cached) {
+        return cached
+      }
+    }
     const rowList = td.rowList!
     const [startLine, endLine] = this.getTdLineRangeBySplitWindow(
       td,
       windowStart,
       windowEnd
     )
-    return {
-      rowList: rowList.slice(startLine, endLine),
+    const result = {
+      // 复制行对象：各片段独立持有 fragmentPosition，避免相互覆盖
+      rowList: rowList.slice(startLine, endLine).map(row => ({ ...row })),
       startIndex: rowList[startLine]?.startIndex ?? 0,
       startRowIndex: startLine
     }
+    if (fragment && cache) {
+      cache.set(fragment, result)
+      this.tdFragmentRowListCache.set(td, cache)
+    }
+    return result
   }
 
   // 单元格内容行的文档单位（未缩放）高度前缀和（含上内边距，相对单元格顶）。
@@ -636,7 +665,16 @@ export class TableParticle {
     // 与下一页重叠。
     let endLine = upperBound(windowEnd)
     if (endLine <= startLine) {
-      // 窗口内没有任何完整行：回退包含「部分落入窗口」的行，避免空切片
+      // 首窗口没有任何完整内容行时不能再绘制半行：该行会由续排窗口完整绘制，
+      // 否则同一行会在首窗口溢出、续排窗口重复绘制，表现为文字重叠
+      if (
+        windowStart <= prefix[0] + TOL &&
+        rowCount > 0 &&
+        windowEnd < prefix[1] - TOL
+      ) {
+        return [startLine, startLine]
+      }
+      // 非首窗口内没有任何完整行：回退包含「部分落入窗口」的行，避免空切片
       //（单行文本单元格的唯一行被窗口底边截断时，仍需保留该行以正常渲染）
       endLine = Math.max(lowerBound(windowEnd), startLine + 1)
       if (endLine > rowCount) endLine = rowCount

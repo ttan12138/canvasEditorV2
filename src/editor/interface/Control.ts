@@ -130,6 +130,8 @@ export interface IControlBasic {
     height?: number
     padding?: [number, number, number, number]
   }
+  /** 占位符文字样式同步配置（单一样式/联动样式） */
+  placeholderStyleRule?: IControlPlaceholderStyleRule
 }
 
 export interface IControlStyle {
@@ -141,12 +143,28 @@ export interface IControlStyle {
   strikeout?: boolean
 }
 
+/** 占位符样式同步支持的样式维度 */
+export type IControlPlaceholderStyleTarget = 'font' | 'size' | 'lineHeight'
+
+/** 占位符单一样式 / 联动样式配置 */
+export interface IControlPlaceholderStyleRule {
+  /** 单一样式：该占位符内所有文字同步使用配置的样式 */
+  single?: boolean
+  singleTargets?: IControlPlaceholderStyleTarget[]
+  /** 联动样式：与指定占位符保持同样的样式同步配置 */
+  linked?: boolean
+  linkedPlaceholders?: string[]
+  linkedTargets?: IControlPlaceholderStyleTarget[]
+}
+
 // 不并入 IControlStyle，避免被 CONTROL_STYLE_ATTR 当作元素默认样式下发
 export interface IControlPlaceholderStyle {
   /** 占位符文字单独设置的字体（优先于 options.placeholder.font） */
   placeholderFont?: string
   /** 占位符文字单独设置的字号（优先于 options.placeholder.size） */
   placeholderSize?: number
+  /** 占位符文字单独设置的行高（优先于默认行高） */
+  placeholderLineHeight?: number
 }
 
 export type IControl = IControlBasic &

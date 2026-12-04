@@ -63,6 +63,7 @@ export function isElementTraceDeleted(element: IElement): boolean {
 export interface IControlPlaceholderStyle {
   font?: string
   size?: number
+  rowMargin?: number
 }
 
 // 同一控件的占位符文字只在字体/字号完全一致时才作为最高优先级样式，
@@ -73,10 +74,13 @@ export function getUniformPlaceholderStyle(
 ): IControlPlaceholderStyle | null {
   let font: string | undefined
   let size: number | undefined
+  let rowMargin: number | undefined
   let hasFont = false
   let hasSize = false
+  let hasRowMargin = false
   let isFontUniform = true
   let isSizeUniform = true
+  let isRowMarginUniform = true
   const collect = (list: IElement[]) => {
     for (const element of list) {
       if (element.type === ElementType.TABLE && element.trList) {
@@ -109,13 +113,20 @@ export function getUniformPlaceholderStyle(
       } else if (element.size !== size) {
         isSizeUniform = false
       }
+      if (!hasRowMargin) {
+        rowMargin = element.rowMargin
+        hasRowMargin = true
+      } else if (element.rowMargin !== rowMargin) {
+        isRowMarginUniform = false
+      }
     }
   }
   collect(elementList)
-  if (!hasFont && !hasSize) return null
+  if (!hasFont && !hasSize && !hasRowMargin) return null
   return {
     font: hasFont && isFontUniform ? font : undefined,
-    size: hasSize && isSizeUniform ? size : undefined
+    size: hasSize && isSizeUniform ? size : undefined,
+    rowMargin: hasRowMargin && isRowMarginUniform ? rowMargin : undefined
   }
 }
 
@@ -144,11 +155,13 @@ export function getControlPlaceholderStyle(
         element.controlId === controlId &&
         control &&
         (control.placeholderFont !== undefined ||
-          control.placeholderSize !== undefined)
+          control.placeholderSize !== undefined ||
+          control.placeholderLineHeight !== undefined)
       ) {
         configStyle = {
           font: control.placeholderFont,
-          size: control.placeholderSize
+          size: control.placeholderSize,
+          rowMargin: control.placeholderLineHeight
         }
       }
     }
@@ -720,7 +733,9 @@ export function formatElementList(
           font:
             el.control.placeholderFont ??
             placeholderStyle?.font ??
-            editorOptions.placeholder.font
+            editorOptions.placeholder.font,
+          rowMargin:
+            el.control.placeholderLineHeight ?? placeholderStyle?.rowMargin
         }
         for (let p = 0; p < placeholderStrList.length; p++) {
           const value = placeholderStrList[p]
@@ -1389,11 +1404,15 @@ export function refreshPlaceholderElements(
       } else if (maxLength && maxLength > 0) {
         displayChars = charList.slice(0, maxLength)
       }
+      const appliedSize =
+        control.placeholderSize ?? placeholderStyle?.size ?? size
+      const appliedFont =
+        control.placeholderFont ?? placeholderStyle?.font ?? font
       const newRun: IElement[] = displayChars.map(ch => ({
         ...el,
         value: ch === '\n' ? ZERO : ch,
-        size: control.placeholderSize ?? placeholderStyle?.size ?? size,
-        font: control.placeholderFont ?? placeholderStyle?.font ?? font,
+        size: appliedSize,
+        font: appliedFont,
         color: renderColor,
         controlComponent: ControlComponent.PLACEHOLDER,
         controlId: el.controlId,

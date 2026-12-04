@@ -16,13 +16,15 @@ import {
 import { CanvasEvent } from '../CanvasEvent'
 import { IOverrideResult } from '../../override/Override'
 import { normalizeLineBreak } from '../../../utils'
+import { applyPlaceholderPasteStyle } from '../../../utils/placeholderStyleSync'
 
 export function pasteElement(host: CanvasEvent, elementList: IElement[]) {
   const draw = host.getDraw()
   if (
     draw.isReadonly() ||
     draw.isDisabled() ||
-    draw.getControl().getIsDisabledPasteControl()
+    draw.getControl().getIsDisabledPasteControl() ||
+    draw.getControl().isSinglePlaceholderCellAllSelected?.()
   ) {
     return
   }
@@ -61,6 +63,12 @@ export function pasteElement(host: CanvasEvent, elementList: IElement[]) {
       isBreakWhenWrap: true,
       editorOptions: draw.getOptions()
     })
+    applyPlaceholderPasteStyle(
+      draw.getOptions().placeholderStyleSync,
+      originalElementList,
+      startIndex,
+      elementList
+    )
   }
   // 粘贴是一次新的插入操作，不继承来源元素的留痕作者和时间
   visitElementTree(elementList, element => {
@@ -80,7 +88,13 @@ export function pasteHTML(host: CanvasEvent, htmlText: string) {
 
 export function pasteImage(host: CanvasEvent, file: File | Blob) {
   const draw = host.getDraw()
-  if (draw.isReadonly() || draw.isDisabled()) return
+  if (
+    draw.isReadonly() ||
+    draw.isDisabled() ||
+    draw.getControl().isSinglePlaceholderCellAllSelected?.()
+  ) {
+    return
+  }
   // 自定义粘贴图片事件
   const { pasteImage: overridePasteImage } = draw.getOverride()
   if (overridePasteImage) {
@@ -118,6 +132,10 @@ export function pasteImage(host: CanvasEvent, file: File | Blob) {
 export function pasteByEvent(host: CanvasEvent, evt: ClipboardEvent) {
   const draw = host.getDraw()
   if (draw.isReadonly() || draw.isDisabled()) return
+  if (draw.getControl().isSinglePlaceholderCellAllSelected()) {
+    evt.preventDefault()
+    return
+  }
   const clipboardData = evt.clipboardData
   if (!clipboardData) return
   // 自定义粘贴事件

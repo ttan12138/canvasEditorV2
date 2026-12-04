@@ -36,6 +36,8 @@ export interface IRow {
   isSurround?: boolean
   columnIndex?: number
   tableFragment?: ITableRowFragment
+  /** 跨页片段行内每个元素的位置，按 elementList 下标对齐 */
+  fragmentPositionList?: IElementPosition[]
   // 正文首个内容为表格时的固定上移量（消除与页眉间隙），单位为像素
   anchorTopOffset?: number
   // 片段行的位置信息（由位置计算阶段回填）

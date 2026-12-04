@@ -147,7 +147,7 @@ const LIST_OPTIONS: Array<{
     { label: '取消列表', listType: null, listStyle: ListStyle.DISC },
     { label: '有序列表', listType: ListType.OL, listStyle: ListStyle.DECIMAL },
     { label: '无序列表', listType: ListType.UL, listStyle: ListStyle.DISC },
-    { label: '复选框列表', listType: ListType.UL, listStyle: ListStyle.CHECKBOX }
+    // { label: '复选框列表', listType: ListType.UL, listStyle: ListStyle.CHECKBOX }
   ]
 
 const ALIGN_OPTIONS: Array<{ label: string; rowFlex: RowFlex; icon: string }> = [
@@ -737,8 +737,7 @@ const focusPlaceholderNow = () => {
         @click="run(c => c.executeMergeTableCell())">
         <TableIcon name="merge-cells" />
       </button>
-      <button type="button" title="拆分单元格" :disabled="!tableActionEnabled || inChildTableCell"
-        @click="openSplitCell">
+      <button type="button" title="拆分单元格" :disabled="!tableActionEnabled || inChildTableCell" @click="openSplitCell">
         <TableIcon name="unmerge-cells" />
       </button>
 

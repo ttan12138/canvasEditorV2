@@ -15,6 +15,10 @@ export function right(evt: KeyboardEvent, host: CanvasEvent) {
   const draw = host.getDraw()
   const isReadonly = draw.isReadonly()
   if (isReadonly) return
+  if (draw.getControl().isSinglePlaceholderCellAllSelected()) {
+    evt.preventDefault()
+    return
+  }
   const position = draw.getPosition()
   const cursorPosition = position.getCursorPosition()
   if (!cursorPosition) return

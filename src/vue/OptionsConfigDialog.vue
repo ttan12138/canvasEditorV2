@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useEditorContext } from './context'
 import type { IDefaultPlaceholderKeyGroup } from '../editor/interface/Editor'
-import { defaultPlaceholderKeyGroups } from '../editor/dataset/constant/PlaceholderKey'
+import {
+  defaultPlaceholderKeyGroups,
+  flattenDefaultPlaceholderKeyGroups
+} from '../editor/dataset/constant/PlaceholderKey'
+import QuickPlaceholderPicker from './QuickPlaceholderPicker.vue'
 
 const ctx = useEditorContext()
 const getCommand = () => ctx.getCommand()
 
 const optDialog = reactive({ open: false })
 const optModel = reactive<Record<string, any>>({})
+// 批注字体/字号本次打开时显示的默认值；未修改时不写回配置，避免保存空串/0
+const annotationDisplayed = reactive<Record<string, string | number>>({})
 const optApplyMsg = ref('')
 // 「聚焦占位符」模块中占位符下拉的动态选项（取自文档内去重占位符）
 const placeholderOptions = ref<{ label: string; value: string }[]>([])
@@ -24,7 +30,7 @@ const selectOptions = (f: OptField): { label: string; value: string }[] =>
 interface OptField {
   path: string
   label: string
-  type: 'number' | 'text' | 'color' | 'select' | 'padding' | 'list' | 'json' | 'percent' | 'placeholderKeys'
+  type: 'number' | 'text' | 'color' | 'select' | 'padding' | 'list' | 'json' | 'percent' | 'placeholderKeys' | 'placeholderStyleSync'
   options?: { label: string; value: string }[]
   // 动态下拉选项来源：'placeholder' 表示取自文档内去重占位符（支持清空）
   dynamicOptions?: 'placeholder'
@@ -36,6 +42,20 @@ interface OptField {
   // 字段说明（在标签下方以小字展示）
   desc?: string
 }
+interface IStyleSyncRow {
+  placeholders: string
+  single: boolean
+  singleTargets: string[]
+  linked: boolean
+  linkedTargets: string[]
+}
+
+const STYLE_SYNC_TARGETS = [
+  { value: 'font', label: '字体' },
+  { value: 'size', label: '字号' },
+  { value: 'lineHeight', label: '行高' }
+]
+
 // 覆盖常用且可运行时更新的参数（IUpdateOption 已排除 mode/width/height/scale/pageGap/pageMode/paperDirection/historyMaxRecordCount/scrollContainerSelector）
 const optionGroups: { group: string; fields: OptField[] }[] = [
   {
@@ -168,7 +188,37 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'placeholder.opacity', label: '透明度', type: 'number', min: 0, max: 1, step: 0.1 },
       { path: 'placeholder.size', label: '字号', type: 'number', min: 1 },
       { path: 'placeholder.font', label: '字体', type: 'text' },
-      { path: 'placeholder.maxLength', label: '显示长度上限(-1=不限制)', type: 'number', min: -1 }
+      { path: 'placeholder.maxLength', label: '显示长度上限(-1=不限制)', type: 'number', min: -1 },
+      { path: 'placeholderStyleSync', label: '占位符样式同步', type: 'placeholderStyleSync', desc: '关联占位符共用字体/字号/行高；单一样式关闭时该组不生效，联动样式关闭时仅作用于当前占位符' }
+    ]
+  },
+  {
+    group: '批注样式', fields: [
+      {
+        path: 'annotation.color',
+        label: '追加文字色',
+        type: 'color',
+        desc: 'setControlContentByPlaceholder 追加内容的默认文字色；留空回退 defaultColor'
+      },
+      {
+        path: 'annotation.backgroundColor',
+        label: '追加背景色',
+        type: 'color',
+        desc: '留空回退编辑器背景色 background.color'
+      },
+      {
+        path: 'annotation.font',
+        label: '追加字体',
+        type: 'text',
+        desc: '留空回退 defaultFont'
+      },
+      {
+        path: 'annotation.size',
+        label: '追加字号',
+        type: 'number',
+        min: 1,
+        desc: '留空或 0 回退 defaultSize'
+      }
     ]
   },
   {
@@ -441,6 +491,16 @@ const loadOptionsModel = () => {
     if (f.type === 'placeholderKeys') {
       const source = Array.isArray(val) ? val : defaultPlaceholderKeyGroups
       optModel[f.path] = JSON.parse(JSON.stringify(source))
+    } else if (f.type === 'placeholderStyleSync') {
+      optModel[f.path] = Array.isArray(val)
+        ? val.map(r => ({
+            placeholders: (r.placeholders || []).join(', '),
+            single: !!r.single,
+            singleTargets: r.singleTargets ?? [],
+            linked: !!r.single && !!r.linked,
+            linkedTargets: r.linkedTargets ?? []
+          }))
+        : []
     } else if (f.type === 'padding') {
       optModel[f.path] = Array.isArray(val) ? [...val] : [0, 0, 0, 0]
     } else if (f.type === 'list') {
@@ -458,6 +518,25 @@ const loadOptionsModel = () => {
       optModel[f.path] = val
     }
   }))
+  // 记录本次打开时各批注字段的展示值：未修改不写回；清空则写入空串/0 清除配置
+  Object.keys(annotationDisplayed).forEach(key => delete annotationDisplayed[key])
+  const annotationFallbacks: Record<string, string | number> = {
+    'annotation.font': cur.defaultFont,
+    'annotation.size': cur.defaultSize
+  }
+  for (const path of [
+    'annotation.color',
+    'annotation.backgroundColor',
+    'annotation.font',
+    'annotation.size'
+  ]) {
+    const val = optModel[path]
+    const fallback = annotationFallbacks[path]
+    const isEmpty = val === '' || val === undefined || val === null || val === 0
+    annotationDisplayed[path] =
+      fallback !== undefined && isEmpty ? fallback : val ?? ''
+    optModel[path] = annotationDisplayed[path]
+  }
 }
 
 const getPlaceholderGroups = (): IDefaultPlaceholderKeyGroup[] => {
@@ -513,6 +592,39 @@ const movePlaceholderItem = (
   group.items.splice(next, 0, moved)
 }
 
+const getStyleSyncRows = (): IStyleSyncRow[] => {
+  if (!Array.isArray(optModel.placeholderStyleSync)) {
+    optModel.placeholderStyleSync = []
+  }
+  return optModel.placeholderStyleSync as IStyleSyncRow[]
+}
+
+const addStyleSyncRow = () => {
+  getStyleSyncRows().push({
+    placeholders: '',
+    single: true,
+    singleTargets: STYLE_SYNC_TARGETS.map(item => item.value),
+    linked: false,
+    linkedTargets: STYLE_SYNC_TARGETS.map(item => item.value)
+  })
+}
+
+const removeStyleSyncRow = (index: number) => {
+  getStyleSyncRows().splice(index, 1)
+}
+
+const styleSyncPlaceholderGroups = computed(() =>
+  flattenDefaultPlaceholderKeyGroups(
+    Array.isArray(optModel.defaultPlaceholderKeys)
+      ? optModel.defaultPlaceholderKeys
+      : defaultPlaceholderKeyGroups
+  )
+)
+
+const styleSyncCurrentPlaceholders = computed(
+  () => getCommand()?.getDistinctPlaceholders() ?? []
+)
+
 const open = () => {
   loadOptionsModel()
   // 填充「聚焦占位符」下拉：文档内去重占位符；并补入当前已配置值（若已不在文档中）
@@ -533,13 +645,39 @@ const applyOptions = () => {
     let v = optModel[f.path]
     if (f.type === 'placeholderKeys') {
       v = JSON.parse(JSON.stringify(v || []))
+    } else if (f.type === 'placeholderStyleSync') {
+      v = (Array.isArray(v) ? v : [])
+        .map(r => ({
+          placeholders: String(r.placeholders || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean),
+          single: !!r.single,
+          singleTargets: Array.isArray(r.singleTargets) ? r.singleTargets : [],
+          linked: !!r.single && !!r.linked,
+          linkedTargets:
+            !!r.single && !!r.linked && Array.isArray(r.linkedTargets)
+              ? r.linkedTargets.filter(target =>
+                  (r.singleTargets ?? []).includes(target)
+                )
+              : []
+        }))
+        .filter(r => r.placeholders.length > 0)
     } else if (f.type === 'padding') {
       v = (Array.isArray(v) ? v : [0, 0, 0, 0]).map(n => Number(n) || 0)
     } else if (f.type === 'number') {
-      v = Number(v)
-      if (Number.isNaN(v)) return
-      if (f.min != null) v = Math.max(f.min, v)
-      if (f.max != null) v = Math.min(f.max, v)
+      if (
+        f.path === 'annotation.size' &&
+        (v === '' || v === undefined || v === null)
+      ) {
+        // 清空输入框 = 清除配置，跳过 min 钳制（0 表示回退编辑器默认字号）
+        v = 0
+      } else {
+        v = Number(v)
+        if (Number.isNaN(v)) return
+        if (f.min != null) v = Math.max(f.min, v)
+        if (f.max != null) v = Math.min(f.max, v)
+      }
     } else if (f.type === 'percent') {
       // 百分比 -> 比例值（如 80 -> 0.8）
       let pct = Number(v)
@@ -572,6 +710,17 @@ const applyOptions = () => {
     // 聚焦占位符：允许清空（写入空串，表示不聚焦）
     if (f.path === 'focusPlaceholder.placeholder') {
       setOptByPath(payload, f.path, v ?? '')
+      return
+    }
+    // 批注样式：与打开时展示值一致 = 未修改，不写回；
+    // 清空输入框 = 清除配置，写入空串/0 以回退到编辑器默认文字色/背景/字体/字号。
+    if (f.path.startsWith('annotation.')) {
+      if (v === annotationDisplayed[f.path]) return
+      if (f.type === 'number') {
+        setOptByPath(payload, f.path, Number(v) || 0)
+      } else {
+        setOptByPath(payload, f.path, v ?? '')
+      }
       return
     }
     // 跳过未设置/清空的值，避免把 undefined / '' 写回 options
@@ -619,6 +768,8 @@ defineExpose({ open, loadOptionsModel })
                 <template v-else-if="f.type === 'color'">
                   <input type="color" v-model="optModel[f.path]" class="cc-opt-color" />
                   <span class="cc-opt-color-val">{{ optModel[f.path] }}</span>
+                  <button v-if="f.path.startsWith('annotation.')" type="button"
+                    class="cc-opt-clear" @click="optModel[f.path] = ''">清除</button>
                 </template>
                 <template v-else-if="f.type === 'number'">
                   <input type="number" v-model.number="optModel[f.path]" :min="f.min" :max="f.max" :step="f.step"
@@ -636,6 +787,38 @@ defineExpose({ open, loadOptionsModel })
                 <template v-else-if="f.type === 'json'">
                   <textarea v-model="optModel[f.path]" class="cc-opt-json" rows="3"
                     placeholder='JSON 字符串，例如 {"print":{"backgroundDisabled":true}}'></textarea>
+                </template>
+                <template v-else-if="f.type === 'placeholderStyleSync'">
+                  <div class="cc-style-sync">
+                    <div class="cc-style-sync__toolbar">
+                      <button type="button" @click="addStyleSyncRow">+ 增加关联占位符配置</button>
+                    </div>
+                    <div v-for="(row, ri) in getStyleSyncRows()" :key="ri" class="cc-style-sync__row">
+                      <div class="cc-style-sync__main">
+                        <QuickPlaceholderPicker v-model="row.placeholders" class="cc-style-sync__picker"
+                          :groups="styleSyncPlaceholderGroups" :current-placeholders="styleSyncCurrentPlaceholders"
+                          mode="appendList" placeholder="关联占位符，逗号分隔" />
+                        <button type="button" @click="removeStyleSyncRow(ri)">删除</button>
+                      </div>
+                      <div class="cc-style-sync__checks">
+                        <div class="cc-style-sync__check-row">
+                          <label class="cc-style-sync__check"><input type="checkbox" v-model="row.single" /> 单一样式</label>
+                          <span>样式项：</span>
+                          <label v-for="target in STYLE_SYNC_TARGETS" :key="target.value" class="cc-style-sync__check">
+                            <input type="checkbox" v-model="row.singleTargets" :value="target.value" :disabled="!row.single" /> {{ target.label }}
+                          </label>
+                        </div>
+                        <div class="cc-style-sync__check-row">
+                          <label class="cc-style-sync__check"><input type="checkbox" v-model="row.linked" :disabled="!row.single" /> 联动样式</label>
+                          <span>样式项：</span>
+                          <label v-for="target in STYLE_SYNC_TARGETS" :key="`linked-${target.value}`" class="cc-style-sync__check">
+                            <input type="checkbox" v-model="row.linkedTargets" :value="target.value"
+                              :disabled="!row.linked || !row.singleTargets.includes(target.value)" /> {{ target.label }}
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </template>
                 <template v-else-if="f.type === 'placeholderKeys'">
                   <div class="cc-ph-groups">
@@ -846,6 +1029,21 @@ defineExpose({ open, loadOptionsModel })
   color: #9097a1;
 }
 
+.cc-opt-clear {
+  padding: 2px 6px;
+  border: 1px solid #d0d3d9;
+  border-radius: 4px;
+  background: #fff;
+  color: #767c85;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cc-opt-clear:hover {
+  color: #4991f2;
+  border-color: #4991f2;
+}
+
 .cc-opt-msg {
   margin: 8px 0;
   color: #2e7d32;
@@ -926,5 +1124,65 @@ defineExpose({ open, loadOptionsModel })
 
 .cc-ph-add {
   color: #193758;
+}
+
+.cc-style-sync {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-style-sync__toolbar,
+.cc-style-sync__main,
+.cc-style-sync__check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cc-style-sync__checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.cc-style-sync__row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  border: 1px solid #eef1f5;
+  border-radius: 6px;
+  padding: 6px;
+  background: #fafbfc;
+}
+
+.cc-style-sync__main .cc-style-sync__picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.cc-style-sync__picker :deep(.ccc-dialog-key-picker) {
+  width: 100%;
+}
+
+.cc-style-sync__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cc-style-sync button {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #d0d3d9;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  white-space: nowrap;
 }
 </style>

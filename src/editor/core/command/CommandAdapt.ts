@@ -146,10 +146,16 @@ import {
   isElementTraceDeleted,
   zipElementList,
   getAnchorElement,
-  pickSurroundElementList,
-  getUniformPlaceholderStyle
+  pickSurroundElementList
 } from '../../utils/element'
 import { mergeOption } from '../../utils/option'
+import {
+  collectControlContentElements,
+  findPlaceholderStyleRule,
+  getPlaceholderControlProperties,
+  getPlaceholderTextStyle,
+  getPlaceholderTextStyleProperties
+} from '../../utils/placeholderStyleSync'
 import { print } from '../../utils/print'
 import { buildPdfDocument, pdfToBase64, pdfToBlob } from '../../utils/pdf'
 import type { jsPDF } from 'jspdf'
@@ -429,38 +435,99 @@ export class CommandAdapt {
     )
   }
 
-  // 选中占位符文字设置字体/字号后，记录到控件配置：
-  // 占位符被值替换或文档重建后仍能作为最高优先级样式生效
+  // 选中占位符文字设置字体/字号/行高时，按配置把变更样式同步到：
+  // 1) 当前占位符控件内的全部文字；2) 开启联动时其他关联占位符的全部文字。
+  // 同时写入控件默认样式，供后续值替换/占位符重建继续使用。
   private syncPlaceholderTextStyle(selection: IElement[]) {
+    const rules = this.options.placeholderStyleSync
+    if (!rules?.length) return
     const placeholderElements = selection.filter(
       el =>
-        el.controlComponent === ControlComponent.PLACEHOLDER && !!el.controlId
+        !!el.controlId &&
+        !!el.control?.placeholder &&
+        (el.controlComponent === ControlComponent.PLACEHOLDER ||
+          el.controlComponent === ControlComponent.VALUE)
     )
     if (!placeholderElements.length) return
-    const controlIds = new Set(placeholderElements.map(el => el.controlId!))
-    if (controlIds.size !== 1) return
-    const id = placeholderElements[0].controlId!
-    const zones: IElement[][] = [
+    const control = this.draw.getControl()
+    const elementLists = [
       this.draw.getHeaderElementList(),
       this.draw.getOriginalMainElementList(),
       this.draw.getFooterElementList()
     ]
-    let style: ReturnType<typeof getUniformPlaceholderStyle> = null
-    for (const elementList of zones) {
-      style = getUniformPlaceholderStyle(elementList, id)
-      if (style?.font !== undefined || style?.size !== undefined) break
-    }
-    if (!style) return
-    this.draw.getControl().setPropertiesListById([
-      {
-        id,
-        properties: {
-          placeholderFont: style.font,
-          placeholderSize: style.size
-        },
-        isSubmitHistory: false
+    const updates = new Map<string, ISetControlProperties>()
+    const appliedControls = new Set<string>()
+    let isLayoutDirty = false
+    for (const element of placeholderElements) {
+      const id = element.controlId!
+      if (appliedControls.has(id)) continue
+      appliedControls.add(id)
+      const rule = findPlaceholderStyleRule(rules, element.control!.placeholder!)
+      if (!rule?.single) continue
+      // 从刚刚被修改的占位符字符读取样式；不能要求整段占位符样式一致，
+      // 否则局部选区修改时永远同步不到变更样式
+      const style = getPlaceholderTextStyle(
+        placeholderElements.filter(el => el.controlId === id)
+      )
+      const singleTargets = rule.singleTargets ?? []
+      const singleElementProperties = getPlaceholderTextStyleProperties(
+        style,
+        singleTargets
+      )
+      if (Object.keys(singleElementProperties).length) {
+        const targetElements = collectControlContentElements(elementLists, [id])
+        this.draw.setElementProperty(targetElements, singleElementProperties)
+        // 选区样式命令已直接改过元素字段，setElementProperty 可能因值相同不再标脏；
+        // 此处强制全量重算，避免表格单元格沿用旧行高/位置导致溢出与重叠
+        isLayoutDirty = true
       }
-    ])
+      const singleControlProperties = getPlaceholderControlProperties(
+        style,
+        singleTargets
+      )
+      if (Object.keys(singleControlProperties).length) {
+        updates.set(id, {
+          id,
+          properties: singleControlProperties,
+          isSubmitHistory: false
+        })
+      }
+      if (!rule.linked) continue
+      const linkedTargets = rule.linkedTargets ?? []
+      const linkedElementProperties = getPlaceholderTextStyleProperties(
+        style,
+        linkedTargets
+      )
+      const linkedControlProperties = getPlaceholderControlProperties(
+        style,
+        linkedTargets
+      )
+      const linkedIds = control
+        .getControlIdsByPlaceholders(rule.placeholders)
+        .filter(linkedId => linkedId !== id)
+      if (linkedIds.length && Object.keys(linkedElementProperties).length) {
+        this.draw.setElementProperty(
+          collectControlContentElements(elementLists, linkedIds),
+          linkedElementProperties
+        )
+        isLayoutDirty = true
+      }
+      if (Object.keys(linkedControlProperties).length) {
+        for (const linkedId of linkedIds) {
+          updates.set(linkedId, {
+            id: linkedId,
+            properties: { ...linkedControlProperties },
+            isSubmitHistory: false
+          })
+        }
+      }
+    }
+    if (isLayoutDirty) {
+      this.draw.getIncrementalRowComputer().markFullDirty()
+    }
+    if (updates.size) {
+      control.setPropertiesListById([...updates.values()], { isSilent: true })
+    }
   }
 
   public format(options?: IRichtextOption) {
@@ -661,6 +728,8 @@ export class CommandAdapt {
       isExistUpdate = true
     })
     if (isExistUpdate) {
+      // 工具栏加减字号也要把占位符文字的新样式记录到控件配置
+      this.syncPlaceholderTextStyle(changeElementList)
       this.draw.render(renderOption)
     }
   }
@@ -722,6 +791,8 @@ export class CommandAdapt {
       isExistUpdate = true
     })
     if (isExistUpdate) {
+      // 工具栏加减字号也要把占位符文字的新样式记录到控件配置
+      this.syncPlaceholderTextStyle(changeElementList)
       this.draw.render(renderOption)
     }
   }
@@ -1172,6 +1243,7 @@ export class CommandAdapt {
     const paragraphElementList = this.range.getRangeParagraphElementList()
     if (!paragraphElementList) return
     this.draw.setElementProperty(paragraphElementList, { rowMargin: payload })
+    this.syncPlaceholderTextStyle(paragraphElementList)
     // 光标定位
     const isSetCursor = startIndex === endIndex
     const curIndex = isSetCursor ? endIndex : startIndex
@@ -1686,7 +1758,10 @@ export class CommandAdapt {
   public search(payload: string | null, options?: ISearchOption) {
     this.searchManager.setSearchKeyword(payload, options)
     this.draw.render({
-      isSubmitHistory: false
+      isSubmitHistory: false,
+      // 搜索输入过程中不能把焦点抢回编辑器，否则搜索框会失焦
+      isSetCursor: false,
+      isFocus: false
     })
   }
 
@@ -1715,6 +1790,7 @@ export class CommandAdapt {
     if (index === null) return
     this.draw.render({
       isSetCursor: false,
+      isFocus: false,
       isSubmitHistory: false,
       isCompute: false,
       isLazy: false
@@ -1726,6 +1802,7 @@ export class CommandAdapt {
     if (index === null) return
     this.draw.render({
       isSetCursor: false,
+      isFocus: false,
       isSubmitHistory: false,
       isCompute: false,
       isLazy: false
@@ -3892,6 +3969,11 @@ export class CommandAdapt {
   // 需求 21：收集文档内去重占位符（用于工具栏选择聚焦目标）
   public getDistinctPlaceholders(): string[] {
     return this.draw.getControl().getDistinctPlaceholders()
+  }
+
+  // 按占位符名收集控件 id（联动样式配置使用）
+  public getControlIdsByPlaceholders(placeholders: string[]): string[] {
+    return this.draw.getControl().getControlIdsByPlaceholders(placeholders)
   }
 
   public getContainer(): HTMLDivElement {

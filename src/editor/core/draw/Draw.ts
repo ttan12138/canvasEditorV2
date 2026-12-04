@@ -1718,7 +1718,7 @@ export class Draw {
 
   /**
    * 需求19：清除所有临时批注样式（由 setControlContentByPlaceholder 追加的内容）。
-   * 被清除的元素恢复为文档默认色/背景/字体/字号，并移除 annotation 标记。
+   * 被清除的元素按 annotationOrigin 恢复原有颜色/背景；字号与字体是内容自身样式，予以保留。
    * 用于：下一次聚焦、下一次设置、打印前、获取值前。
    */
   public clearAnnotationStyles(): void {
@@ -1733,12 +1733,20 @@ export class Draw {
           }
         }
         if (el.annotation) {
+          const origin = el.annotationOrigin
+          // 批注只临时改颜色/背景，字号与字体属于内容自身样式，必须保留，
+          // 否则原有小字号会被重置成文档默认大字号。
+          const afterColor = origin?.color || defaultColor
+          const afterHighlight = origin?.highlight || ''
+          const afterFont = origin?.font || el.font || defaultFont
+          const afterSize = origin?.size || el.size || defaultSize
           el.annotation = undefined
-          el.color = defaultColor
-          // 背景色由 highlight 承载，恢复为空（透明）
-          el.highlight = ''
-          el.font = defaultFont
-          el.size = defaultSize
+          el.annotationOrigin = undefined
+          el.color = afterColor
+          // 背景色由 highlight 承载
+          el.highlight = afterHighlight
+          el.font = afterFont
+          el.size = afterSize
         }
         const controlValue = el.control?.value
         if (controlValue && Array.isArray(controlValue)) {
@@ -2475,22 +2483,25 @@ export class Draw {
           }
         }
         // 单元格高度大于实际内容高度需减少
-        const reduceTrList = this.tableParticle.getTrListGroupByCol(trList)
-        for (let t = 0; t < reduceTrList.length; t++) {
-          const tr = reduceTrList[t]
+        // 按「合并单元格的末行」归组，避免 deepClone 重排后索引错位，
+        // 误把需要增高的单元格排除在减少量计算之外导致内容溢出
+        for (let t = 0; t < trList.length; t++) {
           let reduceHeight = -1
-          for (let d = 0; d < tr.tdList.length; d++) {
-            const td = tr.tdList[d]
-            const curTdRealHeight = td.realHeight!
-            const curTdHeight = td.mainHeight!
-            const curTdMinHeight = td.realMinHeight!
-            // 获取最大可减少高度
-            const curReduceHeight =
-              curTdHeight < curTdMinHeight
-                ? curTdRealHeight - curTdMinHeight
-                : curTdRealHeight - curTdHeight
-            if (!~reduceHeight || curReduceHeight < reduceHeight) {
-              reduceHeight = curReduceHeight
+          for (const tr of trList) {
+            for (const td of tr.tdList) {
+              const endRowIndex = td.rowIndex! + td.rowspan! - 1
+              if (endRowIndex !== t) continue
+              const curTdRealHeight = td.realHeight!
+              const curTdHeight = td.mainHeight!
+              const curTdMinHeight = td.realMinHeight!
+              // 获取最大可减少高度
+              const curReduceHeight =
+                curTdHeight < curTdMinHeight
+                  ? curTdRealHeight - curTdMinHeight
+                  : curTdRealHeight - curTdHeight
+              if (!~reduceHeight || curReduceHeight < reduceHeight) {
+                reduceHeight = curReduceHeight
+              }
             }
           }
           if (reduceHeight > 0) {
@@ -3242,12 +3253,15 @@ export class Draw {
           if (preHighlight && preHighlight !== highlight) {
             this.highlight.render(ctx)
           }
-          // 当前元素位置信息记录（表格跨页片段行优先使用片段位置）
+          // 当前元素位置信息记录（表格跨页片段行优先使用按元素保存的片段位置）
           const {
             coordinate: {
               leftTop: [x, y]
             }
-          } = curRow.fragmentPosition || positionList[curRow.startIndex + j]
+          } =
+            curRow.fragmentPositionList?.[j] ||
+            curRow.fragmentPosition ||
+            positionList[curRow.startIndex + j]
           // 元素向左偏移量
           const offsetX = element.left || 0
           this.highlight.recordFillInfo(
@@ -3280,6 +3294,7 @@ export class Draw {
       positionList,
       startIndex,
       zone,
+      isInTable = false,
       isDrawLineBreak = !lineBreak.disabled,
       isDrawWhiteSpace = !whiteSpace.disabled,
       isDrawRange = true
@@ -3308,13 +3323,18 @@ export class Draw {
           index = curRow.startIndex + j
         }
         const metrics = element.metrics
-        // 当前元素位置信息（表格跨页片段行优先使用片段位置）
+        // 当前元素位置信息（表格跨页片段行优先使用按元素保存的片段位置）
+        const fragmentPositionByIndex = curRow.fragmentPositionList?.[j]
+        const elementPosition =
+          fragmentPositionByIndex ||
+          curRow.fragmentPosition ||
+          positionList[curRow.startIndex + j]
         const {
           ascent: offsetY,
           coordinate: {
             leftTop: [x, y]
           }
-        } = curRow.fragmentPosition || positionList[curRow.startIndex + j]
+        } = elementPosition
         const preElement = curRow.elementList[j - 1]
         // 条件块样式 overlay：编辑态使用随机色，报告态使用脚本返回值；
         // 两条通道互不读取，且只在此处绘制，不写回 element/td 样式字段。
@@ -3332,7 +3352,10 @@ export class Draw {
                 ?.backgroundColor
             : this.conditionManager.getReportStyle(conditionIndex).background
           const conditionMetrics =
-            positionList[curRow.startIndex + j]?.metrics || element.metrics
+            (
+              curRow.fragmentPositionList?.[j] ||
+              positionList[curRow.startIndex + j]
+            )?.metrics || element.metrics
           if (background && conditionMetrics) {
             ctx.fillStyle = background
             ctx.fillRect(
@@ -3382,9 +3405,11 @@ export class Draw {
           // 控件隐藏时不绘制
           this.textParticle.complete()
         } else if (
-          // 需求 9：只读模式空控件不显示占位符，仅保留空白
+          // 需求 9：只读模式空控件不显示占位符，仅保留空白；
+          // 表单模式下表格内无值控件同样渲染为空
           element.controlComponent === ControlComponent.PLACEHOLDER &&
-          this.getMode() === EditorMode.READONLY
+          (this.getMode() === EditorMode.READONLY ||
+            (isInTable && this.getMode() === EditorMode.FORM))
         ) {
           this.textParticle.complete()
         } else if (element.type === ElementType.IMAGE) {
@@ -3729,19 +3754,39 @@ export class Draw {
                 this.options.table.tdPadding)[3]
             let rowList = td.rowList!
             let startIndex = 0
+            let clipRect: [number, number, number, number] | null = null
             if (fragment) {
               const [windowStart, windowEnd] =
                 this.tableParticle.getTdWindowInFragment(td, element, fragment)
               if (windowEnd <= windowStart) continue
+              // 携带到续页的跨行合并单元格必须限制在背景/边框同一窗口内，
+              // 否则内容尾部会越出单元格窗口。
+              if (td.rowIndex! < fragment.startTrIndex && windowStart > 0) {
+                const backgroundOffsetY =
+                  this.tableParticle.getTdWindowOffsetY(windowStart, fragment)
+                clipRect = [
+                  Math.round(x + td.x! * scale),
+                  Math.round(y + td.y! * scale + backgroundOffsetY),
+                  Math.round(td.width! * scale),
+                  (windowEnd - windowStart) * scale
+                ]
+              }
               if (windowStart > 0 || windowEnd < td.height!) {
                 const visible = this.tableParticle.getTdVisibleRowListByWindow(
                   td,
                   windowStart,
-                  windowEnd
+                  windowEnd,
+                  fragment
                 )
                 rowList = visible.rowList
                 startIndex = visible.startIndex
               }
+            }
+            ctx.save()
+            if (clipRect) {
+              ctx.beginPath()
+              ctx.rect(...clipRect)
+              ctx.clip()
             }
             this.drawRow(ctx, {
               elementList: td.value,
@@ -3751,8 +3796,10 @@ export class Draw {
               startIndex,
               innerWidth: (td.width! - tdPaddingWidth) * scale,
               zone,
+              isInTable: true,
               isDrawLineBreak
             })
+            ctx.restore()
           }
         }
       }
@@ -4156,8 +4203,8 @@ export class Draw {
     // 光标重绘
     if (isSetCursor) {
       curIndex = this.setCursor(curIndex, isFocus)
-    } else if (this.range.getIsSelection()) {
-      // 存在选区时仅定位避免事件无法捕获
+    } else if (isFocus && this.range.getIsSelection()) {
+      // 存在选区时仅定位避免事件无法捕获；isFocus=false 用于搜索等外部输入场景
       this.cursor.focus()
     }
     // 历史记录用于undo、redo（非首次渲染内容变更 || 第一次存在光标时）

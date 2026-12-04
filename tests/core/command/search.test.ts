@@ -68,4 +68,30 @@ describe('搜索替换命令', () => {
     expect(range.startIndex).toBeGreaterThanOrEqual(0)
     expect(range.endIndex).toBeGreaterThanOrEqual(0)
   })
+
+  it.each([true, false])(
+    '多字符匹配替换为空时整组删除（trace.disabled=%s）',
+    disabled => {
+      ctx = createTestEditor({
+        data: {
+          header: [],
+          main: [{ value: '2人民3' }, { value: '\n' }],
+          footer: []
+        },
+        options: { trace: { disabled } }
+      })
+      ctx.editor.command.executeSearch('人民')
+      ctx.editor.command.executeReplace('', { index: 0 })
+      const main = ctx.editor.command.getValue().data.main
+      if (disabled) {
+        expect(main.map(element => element.value).join('')).toBe('23\n')
+      } else {
+        expect(
+          main.some(
+            element => element.value === '人民' && !!element.trace?.length
+          )
+        ).toBe(true)
+      }
+    }
+  )
 })

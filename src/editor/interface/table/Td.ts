@@ -44,6 +44,10 @@ export interface ITd {
   colIndex?: number
   rowList?: IRow[]
   positionList?: IElementPosition[]
+  /** 与 positionList 一一对应的元素列表（跨页片段位置累积时避免索引越界） */
+  positionElementList?: IElement[]
+  /** 与 positionList 一一对应的元素在 td.value 中的索引 */
+  positionElementIndexList?: number[]
   verticalAlign?: VerticalAlign
   backgroundColor?: string
   borderTypes?: TdBorder[]

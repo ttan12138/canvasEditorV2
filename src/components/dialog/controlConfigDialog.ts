@@ -43,7 +43,8 @@ const CAPTION_NUMBER_FIELDS = new Set([
  */
 export function buildControlDialogData(
   existing?: IControl,
-  placeholderOptions: { label: string; value: string; group?: string }[] = []
+  placeholderOptions: { label: string; value: string; group?: string }[] = [],
+  currentPlaceholders: string[] = []
 ): IDialogData[] {
   const data: IDialogData[] = [
     {
@@ -54,7 +55,8 @@ export function buildControlDialogData(
       placeholder: '请输入占位符，或点击右上角 + 选择',
       value: existing?.placeholder ?? '',
       keyPickerMode: 'replace',
-      options: placeholderOptions
+      options: placeholderOptions,
+      currentPlaceholders
     },
     // 编辑模式不暴露「默认值」（改值走 setValue，不在本弹窗职责内）
     // ...(isEdit
@@ -176,7 +178,11 @@ export function openControlConfigDialog(
   const placeholderOptions = flattenDefaultPlaceholderKeyGroups(
     command.getOptions().defaultPlaceholderKeys
   )
-  const data = buildControlDialogData(existing, placeholderOptions)
+  const data = buildControlDialogData(
+    existing,
+    placeholderOptions,
+    command.getDistinctPlaceholders()
+  )
   new Dialog({
     title: isEdit ? '编辑占位符' : '插入占位符',
     data,

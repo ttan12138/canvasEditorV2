@@ -75,6 +75,10 @@ export interface IComputeRowPositionPayload {
 
 export interface IComputePageRowPositionPayload {
   positionList: IElementPosition[]
+  /** 与 positionList 一一对应的元素列表（表格跨页片段会累积多个片段的位置） */
+  positionElementList?: IElement[]
+  /** 与 positionList 一一对应的元素在源 elementList 中的索引 */
+  positionElementIndexList?: number[]
   rowList: IRow[]
   pageNo: number
   startRowIndex: number

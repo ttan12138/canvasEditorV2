@@ -242,7 +242,7 @@ export class Position {
       if (p === tablePath.length - 1) break
       const td = tableElement.trList?.[trIndex]?.tdList[tdIndex]
       if (!td) return null
-      elementList = td.value
+      elementList = td.positionElementList ?? td.value
       positionList = td.positionList || []
     }
     // 表格跨页拆分渲染时定位到光标所在片段
@@ -395,6 +395,8 @@ export class Position {
   ): IComputePageRowPositionResult {
     const {
       positionList,
+      positionElementList,
+      positionElementIndexList,
       rowList,
       pageNo,
       startX,
@@ -539,6 +541,10 @@ export class Position {
         if (tableFragment) {
           positionItem.tableFragment = tableFragment
           curRow.fragmentPosition = positionItem
+          if (!curRow.fragmentPositionList) {
+            curRow.fragmentPositionList = []
+          }
+          curRow.fragmentPositionList[j] = positionItem
           this.tablePagingPositionList.push(positionItem)
           // 按页索引
           const pagePositionList = this.tablePagingPositionMap.get(pageNo) || []
@@ -549,9 +555,13 @@ export class Position {
             !tableFragment.startSplitTrOffset
           ) {
             positionList.push(positionItem)
+            positionElementList?.push(element)
+            positionElementIndexList?.push(index)
           }
         } else {
           positionList.push(positionItem)
+          positionElementList?.push(element)
+          positionElementIndexList?.push(index)
         }
         index++
         x += metrics.width
@@ -593,7 +603,12 @@ export class Position {
             if (isSplitWindow) {
               const visible = this.draw
                 .getTableParticle()
-                .getTdVisibleRowListByWindow(td, windowStart, windowEnd)
+                .getTdVisibleRowListByWindow(
+                  td,
+                  windowStart,
+                  windowEnd,
+                  tableFragment
+                )
               rowList = visible.rowList
               startIndex = visible.startIndex
               startRowIndex = visible.startRowIndex
@@ -601,8 +616,12 @@ export class Position {
             // 续排片段追加位置而非清空（同一单元格跨页累积）
             if (!isContinuation) {
               td.positionList = []
+              td.positionElementList = []
+              td.positionElementIndexList = []
             }
             const tdPositionList = td.positionList!
+            const tdPositionElementList = td.positionElementList!
+            const tdPositionElementIndexList = td.positionElementIndexList!
             // 片段内单元格内容纵坐标偏移（窗口顶部在片段内的位置）
             const drawnOffsetY = tableFragment
               ? this.draw
@@ -611,6 +630,8 @@ export class Position {
               : 0
             const drawRowResult = this.computePageRowPosition({
               positionList: tdPositionList,
+              positionElementList: tdPositionElementList,
+              positionElementIndexList: tdPositionElementIndexList,
               rowList,
               pageNo,
               startRowIndex,
@@ -887,7 +908,8 @@ export class Position {
         pageNo,
         tablePosition,
         isTable: true,
-        elementList: td.value,
+        // 跨页片段的 positionList 会累积多个片段，需用并行元素列表按位置索引取元素
+        elementList: td.positionElementList ?? td.value,
         positionList: td.positionList
       })
       if (~childPosition.index) {
@@ -913,7 +935,12 @@ export class Position {
             hitLineStartIndex
           }
         }
-        const tdValueElement = td.value[childPositionIndex]
+        // 跨页片段累加的位置索引不能直接当 td.value 下标，需用并行映射回源元素
+        const tdValueIndex =
+          td.positionElementIndexList?.[childPositionIndex] ??
+          childPositionIndex
+        const tdValueElement = td.value[tdValueIndex]
+        if (!tdValueElement) continue
         return {
           index,
           isCheckbox:
@@ -929,7 +956,7 @@ export class Position {
           isTable: true,
           tdIndex: d,
           trIndex: t,
-          tdValueIndex: childPositionIndex,
+          tdValueIndex,
           tdId: td.id,
           trId: tr.id,
           tableId: element.id,
@@ -985,6 +1012,9 @@ export class Position {
       ) {
         let curPositionIndex = j
         const element = elementList[j]
+        // 样式同步/分页等场景下 positionList 可能短暂领先 elementList，
+        // 命中索引越界时跳过，避免读取 undefined.type
+        if (!element) continue
         // 表格被命中
         if (element.type === ElementType.TABLE) {
           const tableChildPosition = this._getTableChildPositionByXY({
@@ -1184,6 +1214,8 @@ export class Position {
           : positionList.findIndex(p => p.rowNo === rowNo)
         const headElement = elementList[headIndex]
         const headPosition = positionList[headIndex]
+        // 行首索引越界时跳过该行，避免读取 undefined.listStyle
+        if (!headElement || !headPosition) continue
         // 是否在头部（点击行内容上方空白视为点击行首）
         const isHitOffsetArea = y <= leftTop[1]
         const headStartX =

@@ -395,9 +395,84 @@
   min-width: 0;
 }
 
+.ccc-dialog-key-picker__field {
+  position: relative;
+  width: 100%;
+}
+
 .ccc-dialog-key-picker__input {
+  box-sizing: border-box;
   width: 100% !important;
-  padding-right: 32px !important;
+  min-height: 34px;
+  padding: 6px 34px 6px 8px !important;
+  border: 1px solid #d0d3d9;
+  border-radius: 3px;
+  color: #3d4757;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+  user-select: text !important;
+}
+
+.ccc-dialog-key-picker__input:focus {
+  border-color: #4991f2;
+}
+
+.ccc-dialog-key-picker .ccc-dialog-script__menu {
+  position: fixed;
+  z-index: 1000;
+  top: auto;
+  right: auto;
+  left: auto;
+  margin-top: 0;
+}
+
+.ccc-dialog-style-sync {
+  display: block;
+  width: 100%;
+}
+
+.ccc-dialog-style-sync__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-height: 28px;
+  margin-bottom: 4px;
+}
+
+.ccc-dialog-style-sync__checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ccc-dialog-style-sync__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 0;
+  cursor: pointer;
+  font-size: 14px;
+  color: #3d4757;
+}
+
+.ccc-dialog-style-sync__checkbox {
+  width: 14px !important;
+  height: 14px !important;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #d3d3d3;
+  appearance: auto !important;
+  accent-color: #4991f2;
+  cursor: pointer;
+}
+
+.ccc-dialog-style-sync__checkbox:disabled {
+  cursor: not-allowed;
 }
 
 .ccc-dialog-script__input {
@@ -484,6 +559,11 @@
   color: #193758;
   font-size: 13px;
   font-weight: 600;
+}
+
+.ccc-dialog-script__group-toggle {
+  cursor: pointer;
+  user-select: none;
 }
 
 .ccc-dialog-script__group-note {

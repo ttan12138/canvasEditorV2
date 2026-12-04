@@ -95,6 +95,17 @@ export interface IDefaultPlaceholderKeyGroup {
   items: IDefaultPlaceholderKeyItem[]
 }
 
+/** 占位符样式同步：关联的占位符共用字体/字号/行高设置 */
+export type IPlaceholderStyleSyncTarget = 'font' | 'size' | 'lineHeight'
+
+export interface IPlaceholderStyleSyncRule {
+  placeholders: string[]
+  single: boolean
+  singleTargets: IPlaceholderStyleSyncTarget[]
+  linked: boolean
+  linkedTargets: IPlaceholderStyleSyncTarget[]
+}
+
 export interface IEditorOption {
   mode?: EditorMode
   locale?: string
@@ -187,6 +198,8 @@ export interface IEditorOption {
   trace?: ITraceOption
   ruler?: IRulerOption
   hint?: IHintOption
+  /** 占位符样式同步规则列表；单一样式/联动样式由独立配置维护 */
+  placeholderStyleSync?: IPlaceholderStyleSyncRule[]
   /** 需求：正文渲染缩放比例（百分比输入，实际记录比例值，如输入 80 记为 0.8；缺省 1 = 100%） */
   bodyRenderScale?: number
 }
