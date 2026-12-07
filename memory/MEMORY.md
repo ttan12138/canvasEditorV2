@@ -15,6 +15,7 @@
 
 - [canvasEditorV2 内容拖拽复制/移动语义](project_canvasEditorV2_drag_semantics.md) — 不可编辑源复制、可编辑源移动；RangeManager 可变选区与源上下文恢复两条不变量
 - [canvasEditorV2 单测覆盖率补齐进度](project_canvasEditorV2_test_coverage.md) — 全量 80.87%；含 coverage 清理守卫与 vitest 4.x suite 上下文坑的跑法注意
+- [canvasEditorV2 单占位符单元格 Ctrl+A 语义](project_canvasEditorV2_single_placeholder_ctrl_a.md) — 全选单元格全部文本，不做整格选中；整格选中归左边缘热区拖拽
 - [条件逻辑块功能背景](project_conditional_blocks.md) — conditions 的动机、双应用场景、三条写入约束与 extension 标记要求
 - [PDF 导出方案决策（svg2pdf.js，待验证）](project_pdf_export_solution.md) — 暂定 svg2pdf.js + SVG 后端输出 base64；当前 main 无冲突，未验证
 - [upstream/main 合并风险标记清单](project_upstream_merge_risks.md) — 历史合并决策的回归清单（排查日志已清理）

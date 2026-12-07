@@ -183,28 +183,15 @@ export class CanvasEvent {
   }
 
   public selectAll() {
-    // 光标在仅含一个占位符的单元格内时，全选该单元格全部内容
+    // 光标在仅含一个占位符的单元格内时，全选该单元格内的全部文本内容。
+    // 使用普通文本选区（不带表格行列上下文、不设置单元格级选中），
+    // 否则会变成整格高亮，看不到单元格里的内容。
     const singlePlaceholderCell =
       this.draw.getControl().getSinglePlaceholderTdInfo()
     if (singlePlaceholderCell) {
-      const { tableId, trIndex, tdIndex, startIndex, endIndex } =
-        singlePlaceholderCell
-      this.range.setRange(
-        startIndex,
-        endIndex,
-        tableId,
-        tdIndex,
-        tdIndex,
-        trIndex,
-        trIndex
-      )
-      this.range.setCellSelection({
-        tableId: tableId!,
-        startTrIndex: trIndex,
-        startTdIndex: tdIndex,
-        endTrIndex: trIndex,
-        endTdIndex: tdIndex
-      })
+      const { startIndex, endIndex } = singlePlaceholderCell
+      this.range.setCellSelection(null)
+      this.range.setRange(startIndex, endIndex)
       this.draw.render({
         isSubmitHistory: false,
         isSetCursor: false,
