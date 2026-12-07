@@ -95,8 +95,13 @@ export interface IDefaultPlaceholderKeyGroup {
   items: IDefaultPlaceholderKeyItem[]
 }
 
-/** 占位符样式同步：关联的占位符共用字体/字号/行高设置 */
-export type IPlaceholderStyleSyncTarget = 'font' | 'size' | 'lineHeight'
+/** 占位符样式同步：关联的占位符共用字体/字号/行高/文字色/背景色设置 */
+export type IPlaceholderStyleSyncTarget =
+  | 'font'
+  | 'size'
+  | 'lineHeight'
+  | 'color'
+  | 'highlight'
 
 export interface IPlaceholderStyleSyncRule {
   placeholders: string[]

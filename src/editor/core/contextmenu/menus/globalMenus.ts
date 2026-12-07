@@ -11,9 +11,11 @@ export const globalMenus: IRegisterContextMenu[] = [
     key: CUT,
     i18nPath: 'contextmenu.global.cut',
     shortCut: `${isApple ? '⌘' : 'Ctrl'} + X`,
-    when: payload => {
-      return !payload.isReadonly
-    },
+    when: () => true,
+    disabled: payload =>
+      payload.isReadonly ||
+      payload.editable === false ||
+      (!payload.editorHasSelection && !payload.isCrossRowCol),
     callback: (command: Command) => {
       command.executeCut()
     }
@@ -22,9 +24,9 @@ export const globalMenus: IRegisterContextMenu[] = [
     key: COPY,
     i18nPath: 'contextmenu.global.copy',
     shortCut: `${isApple ? '⌘' : 'Ctrl'} + C`,
-    when: payload => {
-      return payload.editorHasSelection || payload.isCrossRowCol
-    },
+    when: () => true,
+    disabled: payload =>
+      !payload.editorHasSelection && !payload.isCrossRowCol,
     callback: (command: Command) => {
       command.executeCopy()
     }
@@ -37,7 +39,7 @@ export const globalMenus: IRegisterContextMenu[] = [
       return !payload.isReadonly && payload.editorTextFocus
     },
     callback: (command: Command) => {
-      command.executePaste()
+      command.executePasteByCommand()
     }
   },
   {

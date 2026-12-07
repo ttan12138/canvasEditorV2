@@ -42,7 +42,10 @@ export interface IRegisterContextMenu {
   icon?: string
   name?: string
   shortCut?: string
+  /** 为 true 时完全不渲染该菜单项 */
   disable?: boolean
+  /** 为 true 时渲染但置灰不可点击 */
+  disabled?: boolean | ((payload: IContextMenuContext) => boolean)
   when?: (payload: IContextMenuContext) => boolean
   callback?: (command: Command, context: IContextMenuContext) => void
   childMenus?: IRegisterContextMenu[]

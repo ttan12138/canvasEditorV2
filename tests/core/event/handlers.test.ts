@@ -32,11 +32,13 @@ import {
   pasteElement,
   pasteHTML,
   pasteImage,
+  pasteByApi,
   pasteByEvent
 } from '@/editor/core/event/handlers/paste'
 import {
   getClipboardData,
-  removeClipboardData
+  removeClipboardData,
+  setClipboardData
 } from '@/editor/utils/clipboard'
 import { EditorMode } from '@/editor/dataset/enum/Editor'
 
@@ -431,9 +433,117 @@ describe('copy / cut', () => {
     expect(getClipboardData()).toBeTruthy()
     expect(editor.command.getText().main).not.toContain('a')
   })
+
+  it('copy 无选区时不写入剪贴板', async () => {
+    const { host, editor } = makeEditor(simpleData)
+    removeClipboardData()
+    setCursor(editor, 1)
+    ;(document as any).execCommand = vi.fn()
+    await copy(host)
+    expect(getClipboardData()).toBeNull()
+  })
+
+  it('cut 无选区时不删除内容', async () => {
+    const { host, editor } = makeEditor(simpleData)
+    const before = editor.command.getText().main
+    setCursor(editor, 1)
+    await cut(host)
+    expect(editor.command.getText().main).toBe(before)
+  })
 })
 
 describe('paste', () => {
+  function withoutClipboardApi(run: () => Promise<void>) {
+    const original = Object.getOwnPropertyDescriptor(
+      window.navigator,
+      'clipboard'
+    )
+    const originalExecCommand = document.execCommand
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: undefined,
+      configurable: true
+    })
+    ;(document as any).execCommand = vi.fn().mockReturnValue(false)
+    return run().finally(() => {
+      if (original) {
+        Object.defineProperty(window.navigator, 'clipboard', original)
+      } else {
+        delete (window.navigator as any).clipboard
+      }
+      ;(document as any).execCommand = originalExecCommand
+    })
+  }
+
+  it('executePasteByCommand 通过 execCommand 触发原生粘贴', () => {
+    const { editor } = makeEditor(simpleData)
+    setCursor(editor, 2)
+    const originalExecCommand = document.execCommand
+    const execCommand = vi.fn().mockImplementation(() => {
+      const areas = document.querySelectorAll('textarea.ce-inputarea')
+      const agentDom = areas[areas.length - 1] as HTMLTextAreaElement
+      agentDom.value = 'from-command'
+      return true
+    })
+    ;(document as any).execCommand = execCommand
+    try {
+      editor.command.executePasteByCommand()
+      expect(execCommand).toHaveBeenCalledWith('paste')
+      expect(editor.command.getText().main).toContain('from-command')
+    } finally {
+      ;(document as any).execCommand = originalExecCommand
+    }
+  })
+
+  it('pasteByApi 无 Clipboard API 时回退内部粘贴板', () => {
+    return withoutClipboardApi(async () => {
+      const { host, editor } = makeEditor(simpleData)
+      setCursor(editor, 2)
+      setClipboardData({
+        text: 'copied',
+        elementList: [{ value: 'copied' }]
+      })
+      await expect(pasteByApi(host)).resolves.toBeUndefined()
+      expect(editor.command.getText().main).toContain('copied')
+    })
+  })
+
+  it('pasteByApi 无系统剪贴板且无内部数据时静默返回', () => {
+    return withoutClipboardApi(async () => {
+      const { host } = makeEditor(simpleData)
+      removeClipboardData()
+      await expect(
+        pasteByApi(host, { isPlainText: true })
+      ).resolves.toBeUndefined()
+    })
+  })
+
+  it('pasteByApi 优先读取系统剪贴板文本', async () => {
+    const original = Object.getOwnPropertyDescriptor(
+      window.navigator,
+      'clipboard'
+    )
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: {
+        readText: vi.fn().mockResolvedValue('from-system'),
+        read: vi.fn().mockResolvedValue([])
+      },
+      configurable: true
+    })
+    try {
+      const { host, editor } = makeEditor(simpleData)
+      removeClipboardData()
+      setCursor(editor, 2)
+      await pasteByApi(host, { isPlainText: true })
+      expect(editor.command.getText().main).toContain('from-system')
+    } finally {
+      if (original) {
+        Object.defineProperty(window.navigator, 'clipboard', original)
+      } else {
+        delete (window.navigator as any).clipboard
+      }
+    }
+  })
+
   it('pasteElement 直接插入元素', () => {
     const { host, editor } = makeEditor(simpleData)
     setCursor(editor, 2)

@@ -53,7 +53,9 @@ interface IStyleSyncRow {
 const STYLE_SYNC_TARGETS = [
   { value: 'font', label: '字体' },
   { value: 'size', label: '字号' },
-  { value: 'lineHeight', label: '行高' }
+  { value: 'lineHeight', label: '行高' },
+  { value: 'color', label: '文字色' },
+  { value: 'highlight', label: '背景色' }
 ]
 
 // 覆盖常用且可运行时更新的参数（IUpdateOption 已排除 mode/width/height/scale/pageGap/pageMode/paperDirection/historyMaxRecordCount/scrollContainerSelector）

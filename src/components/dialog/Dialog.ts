@@ -4,6 +4,7 @@ import type {
   IControlPlaceholderStyleRule,
   IImageCountConfig
 } from '../../editor/interface/Control'
+import type { IPlaceholderStyleSyncTarget } from '../../editor/interface/Editor'
 import './dialog.css'
 
 export interface IDialogScriptTemplate {
@@ -1028,12 +1029,14 @@ export class Dialog {
       }
       const initial = (option.initial ?? {}) as IControlPlaceholderStyleRule
       const styleTargets: {
-        key: 'font' | 'size' | 'lineHeight'
+        key: IPlaceholderStyleSyncTarget
         label: string
       }[] = [
         { key: 'font', label: '字体' },
         { key: 'size', label: '字号' },
-        { key: 'lineHeight', label: '行高' }
+        { key: 'lineHeight', label: '行高' },
+        { key: 'color', label: '文字色' },
+        { key: 'highlight', label: '背景色' }
       ]
 
       const makeRow = (label: string) => {
@@ -1100,7 +1103,7 @@ export class Dialog {
       )
       const singleChecksWrap = makeChecksWrap(singleRow)
       const singleChecks = new Map<
-        'font' | 'size' | 'lineHeight',
+        IPlaceholderStyleSyncTarget,
         HTMLInputElement
       >()
       for (const target of styleTargets) {
@@ -1123,7 +1126,7 @@ export class Dialog {
       )
       const linkedChecksWrap = makeChecksWrap(linkedRow)
       const linkedChecks = new Map<
-        'font' | 'size' | 'lineHeight',
+        IPlaceholderStyleSyncTarget,
         HTMLInputElement
       >()
       for (const target of styleTargets) {

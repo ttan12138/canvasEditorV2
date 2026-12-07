@@ -334,6 +334,51 @@ describe('占位符样式同步', () => {
     })
   })
 
+  it('粘贴/拖拽：按单一样式配置格式化文字色与背景色', () => {
+    const ctx = buildContext([
+      {
+        placeholders: ['姓名', '年龄'],
+        single: true,
+        singleTargets: ['color', 'highlight'],
+        linked: false,
+        linkedTargets: []
+      }
+    ])
+    destroy = ctx.destroy
+    const range = placeholderRange(ctx.draw, 'c1')
+    const source = contentElements(ctx.draw, 'c1')
+    source.forEach(el => {
+      el.color = '#123456'
+      el.highlight = '#abcdef'
+    })
+    ctx.command.executeSetRange(range.start, range.start)
+    // 与粘贴、拖拽共用的格式化入口
+    const pastedSource = [
+      { value: '张', color: '#ffffff', highlight: '#000000' }
+    ] as IElement[]
+    applyPlaceholderPasteStyle(
+      ctx.draw.getOptions().placeholderStyleSync,
+      ctx.draw.getElementList(),
+      range.start,
+      pastedSource
+    )
+    expect(pastedSource[0]).toMatchObject({
+      color: '#123456',
+      highlight: '#abcdef'
+    })
+    // 真正走粘贴路径
+    pasteElement({ getDraw: () => ctx.draw } as any, [
+      { value: '李', color: '#ffffff', highlight: '#000000' }
+    ] as IElement[])
+    const pasted = contentElements(ctx.draw, 'c1').find(
+      el => el.value === '李'
+    )
+    expect(pasted).toMatchObject({
+      color: '#123456',
+      highlight: '#abcdef'
+    })
+  })
+
   it('无同步配置时，占位符字体变更导出 JSON 再导入仍保留', () => {
     const ctx = buildContext([])
     destroy = ctx.destroy

@@ -144,7 +144,12 @@ export interface IControlStyle {
 }
 
 /** 占位符样式同步支持的样式维度 */
-export type IControlPlaceholderStyleTarget = 'font' | 'size' | 'lineHeight'
+export type IControlPlaceholderStyleTarget =
+  | 'font'
+  | 'size'
+  | 'lineHeight'
+  | 'color'
+  | 'highlight'
 
 /** 占位符单一样式 / 联动样式配置 */
 export interface IControlPlaceholderStyleRule {

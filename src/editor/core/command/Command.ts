@@ -6,6 +6,7 @@ export class Command {
   public executeCut: CommandAdapt['cut']
   public executeCopy: CommandAdapt['copy']
   public executePaste: CommandAdapt['paste']
+  public executePasteByCommand: CommandAdapt['pasteByCommand']
   public executeSelectAll: CommandAdapt['selectAll']
   public executeBackspace: CommandAdapt['backspace']
   public executeSetRange: CommandAdapt['setRange']
@@ -217,6 +218,10 @@ export class Command {
     this.executeCut = this.wrap('executeCut', adapt.cut.bind(adapt))
     this.executeCopy = this.wrap('executeCopy', adapt.copy.bind(adapt))
     this.executePaste = this.wrap('executePaste', adapt.paste.bind(adapt))
+    this.executePasteByCommand = this.wrap(
+      'executePasteByCommand',
+      adapt.pasteByCommand.bind(adapt)
+    )
     this.executeSelectAll = this.wrap(
       'executeSelectAll',
       adapt.selectAll.bind(adapt)

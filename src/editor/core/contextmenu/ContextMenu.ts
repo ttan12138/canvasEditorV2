@@ -295,6 +295,13 @@ export class ContextMenu {
       } else {
         const menuItem = document.createElement('div')
         menuItem.classList.add(`${EDITOR_PREFIX}-contextmenu-item`)
+        const isDisabled =
+          typeof menu.disabled === 'function'
+            ? menu.disabled(this.context!)
+            : menu.disabled === true
+        if (isDisabled) {
+          menuItem.classList.add('disabled')
+        }
         // 菜单事件
         if (menu.childMenus) {
           const childMenus = this._filterMenuList(menu.childMenus)
@@ -302,6 +309,7 @@ export class ContextMenu {
           if (isRegisterContextMenu) {
             menuItem.classList.add(`${EDITOR_PREFIX}-contextmenu-sub-item`)
             menuItem.onmouseenter = () => {
+              if (isDisabled) return
               this._setHoverStatus(menuItem, true)
               this._removeSubMenu(contextMenuContainer)
               // 子菜单
@@ -327,6 +335,7 @@ export class ContextMenu {
           }
         } else {
           menuItem.onmouseenter = () => {
+            if (isDisabled) return
             this._setHoverStatus(menuItem, true)
             this._removeSubMenu(contextMenuContainer)
           }
@@ -334,6 +343,7 @@ export class ContextMenu {
             this._setHoverStatus(menuItem, false)
           }
           menuItem.onclick = () => {
+            if (isDisabled) return
             if (menu.callback && this.context) {
               menu.callback(this.command, this.context)
             }

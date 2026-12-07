@@ -21,9 +21,10 @@ export async function copy(host: CanvasEvent, options?: ICopyOption) {
     if ((<IOverrideResult>overrideResult)?.preventDefault !== false) return
   }
   const rangeManager = draw.getRange()
-  // 光标闭合时复制整行
-  let copyElementList: IElement[] | null = null
   const range = rangeManager.getRange()
+  // 仅选择时有效：光标闭合且非跨行列选区时不复制
+  if (!range.isCrossRowCol && rangeManager.getIsCollapsed()) return
+  let copyElementList: IElement[] | null = null
   if (range.isCrossRowCol) {
     // 原始表格信息
     const tableElement = rangeManager.getRangeTableElement()
@@ -60,9 +61,7 @@ export async function copy(host: CanvasEvent, options?: ICopyOption) {
     }
     copyElementList = zipElementList([copyTableElement])
   } else {
-    copyElementList = rangeManager.getIsCollapsed()
-      ? rangeManager.getRangeRowElementList()
-      : rangeManager.getSelectionElementList()
+    copyElementList = rangeManager.getSelectionElementList()
   }
   if (options?.isPlainText && copyElementList?.length) {
     copyElementList = [

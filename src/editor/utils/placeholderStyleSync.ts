@@ -13,6 +13,8 @@ export interface IPlaceholderTextStyle {
   font?: string
   size?: number
   rowMargin?: number
+  color?: string
+  highlight?: string
 }
 
 const CONTENT_COMPONENTS: ControlComponent[] = [
@@ -42,7 +44,9 @@ export function getPlaceholderTextStyle(
   return {
     font: elements.find(el => el.font !== undefined)?.font,
     size: elements.find(el => el.size !== undefined)?.size,
-    rowMargin: elements.find(el => el.rowMargin !== undefined)?.rowMargin
+    rowMargin: elements.find(el => el.rowMargin !== undefined)?.rowMargin,
+    color: elements.find(el => el.color !== undefined)?.color,
+    highlight: elements.find(el => el.highlight !== undefined)?.highlight
   }
 }
 
@@ -59,6 +63,12 @@ export function getPlaceholderTextStyleProperties(
   }
   if (targets.includes('lineHeight') && style.rowMargin !== undefined) {
     properties.rowMargin = style.rowMargin
+  }
+  if (targets.includes('color') && style.color !== undefined) {
+    properties.color = style.color
+  }
+  if (targets.includes('highlight') && style.highlight !== undefined) {
+    properties.highlight = style.highlight
   }
   return properties
 }

@@ -4,8 +4,11 @@ import { ElementType } from '../../../dataset/enum/Element'
 import { IElement } from '../../../interface/Element'
 import { IPasteOption } from '../../../interface/Event'
 import {
+  getClipboardApi,
   getClipboardData,
   getIsClipboardContainFile,
+  readSystemClipboard,
+  readSystemClipboardText,
   removeClipboardData
 } from '../../../utils/clipboard'
 import {
@@ -195,7 +198,11 @@ export function pasteByEvent(host: CanvasEvent, evt: ClipboardEvent) {
   }
 }
 
-export async function pasteByApi(host: CanvasEvent, options?: IPasteOption) {
+export async function pasteByApi(
+  host: CanvasEvent,
+  options?: IPasteOption,
+  pasteData?: string
+) {
   const draw = host.getDraw()
   if (draw.isReadonly() || draw.isDisabled()) return
   // 自定义粘贴事件
@@ -205,50 +212,118 @@ export async function pasteByApi(host: CanvasEvent, options?: IPasteOption) {
     // 默认阻止默认事件
     if ((<IOverrideResult>overrideResult)?.preventDefault !== false) return
   }
-  // 优先读取编辑器内部粘贴板数据
-  const clipboardText = await navigator.clipboard.readText()
-  const editorClipboardData = getClipboardData()
-  if (
-    editorClipboardData &&
-    normalizeLineBreak(clipboardText) ===
-      normalizeLineBreak(editorClipboardData.text)
-  ) {
-    pasteElement(host, editorClipboardData.elementList)
-    return
+  // 无 Clipboard API 时同步触发原生 paste 事件，由 pasteByEvent 读取系统剪贴板
+  if (!pasteData) {
+    const clipboard = getClipboardApi()
+    if (!clipboard?.readText && !clipboard?.read) {
+      try {
+        const agentDom = draw.getCursor().getAgentDom()
+        agentDom.focus()
+        const beforeValue = agentDom.value
+        const isPasted = document.execCommand('paste')
+        const pastedText = agentDom.value.slice(beforeValue.length)
+        if (pastedText) {
+          agentDom.value = ''
+          host.input(pastedText)
+          return
+        }
+        if (isPasted) return
+      } catch {
+        // execCommand 不可用时继续走内部缓存兜底
+      }
+    }
   }
-  removeClipboardData()
-  // 从内存粘贴板获取数据
-  if (options?.isPlainText) {
+  // 优先使用传入的剪贴板文本，否则读取系统剪贴板文本
+  const clipboardText = pasteData || (await readSystemClipboardText())
+  const readClipboardSuccess = !!clipboardText
+  // 使用 pasteData 时跳过异步读取，需重新激活光标与选区
+  if (pasteData) {
+    draw.getCursor().focus()
+    const rangeManager = draw.getRange()
+    const { startIndex, endIndex } = rangeManager.getRange()
+    const position = draw.getPosition()
+    const positionList = position.getPositionList()
+    if (!position.getCursorPosition()) {
+      if (~startIndex && ~endIndex) {
+        const cursorIndex = rangeManager.getIsCollapsed()
+          ? startIndex
+          : endIndex
+        if (positionList[cursorIndex]) {
+          position.setCursorPosition(positionList[cursorIndex])
+        } else {
+          const lastIdx = positionList.length - 1
+          rangeManager.setRange(lastIdx, lastIdx)
+          position.setCursorPosition(positionList[lastIdx])
+        }
+      } else if (positionList.length) {
+        const lastIdx = positionList.length - 1
+        rangeManager.setRange(lastIdx, lastIdx)
+        position.setCursorPosition(positionList[lastIdx])
+      }
+    }
+  }
+  // 系统剪贴板读取失败时回退到编辑器内部粘贴板
+  const editorClipboardData = getClipboardData()
+  if (editorClipboardData) {
+    if (!readClipboardSuccess || !clipboardText) {
+      pasteElement(host, editorClipboardData.elementList)
+      return
+    }
+    if (
+      normalizeLineBreak(clipboardText) ===
+      normalizeLineBreak(editorClipboardData.text)
+    ) {
+      pasteElement(host, editorClipboardData.elementList)
+      return
+    }
+    removeClipboardData()
+  }
+  // 传入文本或纯文本模式直接录入，不读取富文本剪贴板
+  if (options?.isPlainText || pasteData) {
     if (clipboardText) {
       host.input(clipboardText)
     }
-  } else {
-    const clipboardData = await navigator.clipboard.read()
-    let isHTML = false
-    for (const item of clipboardData) {
-      if (item.types.includes('text/html')) {
-        isHTML = true
-        break
-      }
+    return
+  }
+  // 读取系统剪贴板完整数据（富文本/图片）
+  const clipboardData = await readSystemClipboard()
+  if (!clipboardData?.length) {
+    if (clipboardText) {
+      host.input(clipboardText)
     }
-    for (const item of clipboardData) {
-      if (item.types.includes('text/plain') && !isHTML) {
-        const textBlob = await item.getType('text/plain')
-        const text = await textBlob.text()
-        if (text) {
-          host.input(text)
-        }
-      } else if (item.types.includes('text/html') && isHTML) {
-        const htmlTextBlob = await item.getType('text/html')
-        const htmlText = await htmlTextBlob.text()
-        if (htmlText) {
-          pasteHTML(host, htmlText)
-        }
-      } else if (item.types.some(type => type.startsWith('image/'))) {
-        const type = item.types.find(type => type.startsWith('image/'))!
-        const imageBlob = await item.getType(type)
-        pasteImage(host, imageBlob)
-      }
+    return
+  }
+  let isHTML = false
+  for (const item of clipboardData) {
+    if (item.types.includes('text/html')) {
+      isHTML = true
+      break
     }
+  }
+  let isPasted = false
+  for (const item of clipboardData) {
+    if (item.types.includes('text/plain') && !isHTML) {
+      const textBlob = await item.getType('text/plain')
+      const text = await textBlob.text()
+      if (text) {
+        host.input(text)
+        isPasted = true
+      }
+    } else if (item.types.includes('text/html') && isHTML) {
+      const htmlTextBlob = await item.getType('text/html')
+      const htmlText = await htmlTextBlob.text()
+      if (htmlText) {
+        pasteHTML(host, htmlText)
+        isPasted = true
+      }
+    } else if (item.types.some((type: string) => type.startsWith('image/'))) {
+      const type = item.types.find((type: string) => type.startsWith('image/'))!
+      const imageBlob = await item.getType(type)
+      pasteImage(host, imageBlob)
+      isPasted = true
+    }
+  }
+  if (!isPasted && clipboardText) {
+    host.input(clipboardText)
   }
 }

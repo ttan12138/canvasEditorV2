@@ -9,11 +9,13 @@ function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
   // 表单模式下静态单元格是合法的复制源，不能用当前选区的只读状态拦截
   const isInternalDrag = !!(host.isAllowDrag && host.cacheRange)
-  const isReadonly =
-    isInternalDrag && draw.getMode() === EditorMode.FORM
-      ? false
-      : draw.isReadonly()
-  if (isReadonly) return
+  if (isInternalDrag) {
+    const isReadonly =
+      draw.getMode() === EditorMode.FORM ? false : draw.isReadonly()
+    if (isReadonly) return
+  }
+  // 外部拖拽不能依据当前选区的只读状态提前拦截：目标位置由本次 dragover
+  // 决定，且必须先阻止默认行为浏览器才会触发 drop，否则编辑器无响应。
   evt.preventDefault()
   // 非编辑器区禁止拖放
   const pageContainer = draw.getPageContainer()

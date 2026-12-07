@@ -256,10 +256,41 @@ export class CommandAdapt {
     await this.canvasEvent.copy(payload)
   }
 
-  public paste(payload?: IPasteOption) {
+  public paste(payload?: IPasteOption, pasteData?: string) {
     const isDisabled = this.draw.isReadonly() || this.draw.isDisabled()
     if (isDisabled) return
-    pasteByApi(this.canvasEvent, payload)
+    pasteByApi(this.canvasEvent, payload, pasteData)
+  }
+
+  // 无 Clipboard API 时，通过粘贴命令触发原生 paste 事件读取系统剪贴板
+  public pasteByCommand() {
+    const isDisabled = this.draw.isReadonly() || this.draw.isDisabled()
+    if (isDisabled) return
+    const agentDom = this.draw.getCursor().getAgentDom()
+    agentDom.focus()
+    const beforeValue = agentDom.value
+    const doc = document as any
+    let isPasted = false
+    if (typeof doc.execute === 'function') {
+      const result = doc.execute('paste')
+      if (typeof result === 'string' && result) {
+        this.canvasEvent.input(result)
+        return
+      }
+      isPasted = result !== false
+    } else {
+      isPasted = document.execCommand('paste')
+    }
+    // 粘贴命令可能直接把文本写进代理 textarea 而不派发带 clipboardData 的 paste 事件
+    const pastedText = agentDom.value.slice(beforeValue.length)
+    if (pastedText) {
+      agentDom.value = ''
+      this.canvasEvent.input(pastedText)
+      return
+    }
+    if (!isPasted) {
+      pasteByApi(this.canvasEvent)
+    }
   }
 
   public selectAll() {
@@ -1118,6 +1149,7 @@ export class CommandAdapt {
           delete el.color
         }
       })
+      this.syncPlaceholderTextStyle(selection, ['color'])
       this.draw.render({
         isSetCursor: false,
         isCompute: false
@@ -1170,6 +1202,7 @@ export class CommandAdapt {
           delete el.highlight
         }
       })
+      this.syncPlaceholderTextStyle(selection, ['highlight'])
       this.draw.render({
         isSetCursor: false,
         isCompute: false
