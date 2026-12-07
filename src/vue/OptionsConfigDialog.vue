@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import { useEditorContext } from './context'
 import type { IDefaultPlaceholderKeyGroup } from '../editor/interface/Editor'
 import {
@@ -7,6 +7,7 @@ import {
   flattenDefaultPlaceholderKeyGroups
 } from '../editor/dataset/constant/PlaceholderKey'
 import QuickPlaceholderPicker from './QuickPlaceholderPicker.vue'
+import { createDialogDrag } from '../utils/dragDialog'
 
 const ctx = useEditorContext()
 const getCommand = () => ctx.getCommand()
@@ -16,6 +17,10 @@ const optModel = reactive<Record<string, any>>({})
 // 批注字体/字号本次打开时显示的默认值；未修改时不写回配置，避免保存空串/0
 const annotationDisplayed = reactive<Record<string, string | number>>({})
 const optApplyMsg = ref('')
+const optDialogRef = ref<HTMLElement | null>(null)
+let optDrag: ReturnType<typeof createDialogDrag> | null = null
+const resetOptDrag = () => optDrag?.reset()
+onUnmounted(() => optDrag?.destroy())
 // 「聚焦占位符」模块中占位符下拉的动态选项（取自文档内去重占位符）
 const placeholderOptions = ref<{ label: string; value: string }[]>([])
 // 左侧分组列表的当前选中项
@@ -638,7 +643,16 @@ const open = () => {
   }
   placeholderOptions.value = list
   optApplyMsg.value = ''
+  optDrag?.destroy()
+  optDrag = null
   optDialog.open = true
+  nextTick(() => {
+    const dialog = optDialogRef.value
+    const handle = dialog?.querySelector<HTMLElement>('.cc-dialog__title')
+    if (dialog && handle) {
+      optDrag = createDialogDrag({ handle, target: dialog })
+    }
+  })
 }
 
 const applyOptions = () => {
@@ -742,8 +756,8 @@ defineExpose({ open, loadOptionsModel })
 
 <template>
   <div v-if="optDialog.open" class="cc-mask" @click.self="optDialog.open = false">
-    <div class="cc-dialog cc-dialog--opt">
-      <div class="cc-dialog__title">选项配置（应用到当前页面）</div>
+    <div ref="optDialogRef" class="cc-dialog cc-dialog--opt">
+      <div class="cc-dialog__title" title="拖动标题栏调整位置；双击复位" @dblclick="resetOptDrag">选项配置（应用到当前页面）</div>
       <div class="cc-opt-body">
         <div class="cc-opt-nav">
           <div v-for="(g, gi) in optionGroups" :key="g.group" class="cc-opt-nav__item"
@@ -894,6 +908,8 @@ defineExpose({ open, loadOptionsModel })
   font-size: 15px;
   font-weight: 600;
   margin-bottom: 12px;
+  cursor: move;
+  user-select: none;
 }
 
 .cc-dialog--opt {

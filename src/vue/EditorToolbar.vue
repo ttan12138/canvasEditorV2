@@ -32,6 +32,41 @@ const optRef = ref<InstanceType<typeof OptionsConfigDialog> | null>(null)
 const activeDropdown = ref<string | null>(null)
 const tableRow = ref(0)
 const tableCol = ref(0)
+// 插入图片：隐藏的文件选择器 + 读取 DataURL 后调用 executeImage
+const imageInputRef = ref<HTMLInputElement | null>(null)
+const insertImage = () => {
+  if (inChildTableCell.value) return
+  imageInputRef.value?.click()
+}
+const onImageFileChange = (evt: Event) => {
+  const input = evt.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const value = reader.result as string
+    const image = new Image()
+    image.onload = () => {
+      run(command =>
+        command.executeImage({
+          value,
+          width: image.naturalWidth || image.width,
+          height: image.naturalHeight || image.height
+        })
+      )
+      input.value = ''
+    }
+    image.onerror = () => {
+      input.value = ''
+    }
+    image.src = value
+  }
+  reader.onerror = () => {
+    input.value = ''
+  }
+  reader.readAsDataURL(file)
+}
+
 // 导入 docx：隐藏的文件选择器 + 读取 ArrayBuffer 后调用 executeImportDocx
 const docxInputRef = ref<HTMLInputElement | null>(null)
 const importDocx = () => {
@@ -227,12 +262,12 @@ const TABLE_BORDER_ACTIONS: TableCellAction[] = [
     disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.EMPTY)
   },
-  // {
-  //   label: '虚框线',
-  //   icon: 'border-all',
-  //   disabledInChildCell: true,
-  //   run: c => c.executeTableBorderType(TableBorder.DASH)
-  // },
+  {
+    label: '虚框线',
+    icon: 'border-all',
+    disabledInChildCell: true,
+    run: c => c.executeTableBorderType(TableBorder.DASH)
+  },
   {
     label: '外侧框线',
     icon: 'border-outside',
@@ -661,6 +696,12 @@ const focusPlaceholderNow = () => {
         <button type="button" title="插入占位符" @click="insertTextControl">
           <Icon name="insert" />
         </button>
+        <button type="button" title="插入图片" @click="insertImage">
+          <Icon name="image" />
+        </button>
+        <input ref="imageInputRef" type="file" accept=".png, .jpg, .jpeg, .svg, .gif" style="display: none"
+          @change="onImageFileChange" />
+
         <div class="ce-toolbar__dropdown">
           <button type="button" title="表格" @click="toggleDropdown('table')">
             <Icon name="table" />

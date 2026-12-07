@@ -161,6 +161,14 @@ export class Previewer {
     }
   }
 
+  /** 自适应图片以渲染时的临时尺寸为准，避免 resize 句柄停留在原始尺寸 */
+  private _getElementSize(element: IElement) {
+    return {
+      width: element.imgLiveWidth ?? element.width!,
+      height: element.imgLiveHeight ?? element.height!
+    }
+  }
+
   private _mousedown(evt: MouseEvent) {
     this.canvas = this.draw.getPage()
     if (!this.curElement) return
@@ -183,10 +191,13 @@ export class Previewer {
     )
     // 需求 5.3：拖拽镜像同样按图片内边距内缩到实际图像内容位置
     const { padL, padT } = getImagePadding(this.curElement)
+    const { width: baseWidth, height: baseHeight } = this._getElementSize(
+      this.curElement
+    )
     this.resizerImageContainer.style.left = `${resizerLeft + padL * scale}px`
     this.resizerImageContainer.style.top = `${resizerTop + padT * scale}px`
-    this.resizerImage.style.width = `${this.curElement.width! * scale}px`
-    this.resizerImage.style.height = `${this.curElement.height! * scale}px`
+    this.resizerImage.style.width = `${baseWidth * scale}px`
+    this.resizerImage.style.height = `${baseHeight * scale}px`
     // 追加全局事件
     const mousemoveFn = this._mousemove.bind(this)
     document.addEventListener('mousemove', mousemoveFn)
@@ -218,6 +229,9 @@ export class Previewer {
   private _mousemove(evt: MouseEvent) {
     if (!this.curElement || this.previewerDrawOption.dragDisable) return
     const { scale } = this.options
+    const { width: baseWidth, height: baseHeight } = this._getElementSize(
+      this.curElement
+    )
     let dx = 0
     let dy = 0
     switch (this.curHandleIndex) {
@@ -226,7 +240,7 @@ export class Previewer {
           const offsetX = this.mousedownX - evt.x
           const offsetY = this.mousedownY - evt.y
           dx = Math.cbrt(offsetX ** 3 + offsetY ** 3)
-          dy = (this.curElement.height! * dx) / this.curElement.width!
+          dy = (baseHeight * dx) / baseWidth
         }
         break
       case 1:
@@ -237,7 +251,7 @@ export class Previewer {
           const offsetX = evt.x - this.mousedownX
           const offsetY = this.mousedownY - evt.y
           dx = Math.cbrt(offsetX ** 3 + offsetY ** 3)
-          dy = (this.curElement.height! * dx) / this.curElement.width!
+          dy = (baseHeight * dx) / baseWidth
         }
         break
       case 4:
@@ -245,7 +259,7 @@ export class Previewer {
           const offsetX = evt.x - this.mousedownX
           const offsetY = evt.y - this.mousedownY
           dx = Math.cbrt(offsetX ** 3 + offsetY ** 3)
-          dy = (this.curElement.height! * dx) / this.curElement.width!
+          dy = (baseHeight * dx) / baseWidth
         }
         break
       case 3:
@@ -259,16 +273,16 @@ export class Previewer {
           const offsetX = this.mousedownX - evt.x
           const offsetY = evt.y - this.mousedownY
           dx = Math.cbrt(offsetX ** 3 + offsetY ** 3)
-          dy = (this.curElement.height! * dx) / this.curElement.width!
+          dy = (baseHeight * dx) / baseWidth
         }
         break
       case 7:
         dx = this.mousedownX - evt.x
         break
     }
-    // 图片实际宽高（变化大小除掉缩放比例）
-    const dw = this.curElement.width! + dx / scale
-    const dh = this.curElement.height! + dy / scale
+    // 图片实际宽高（变化大小除掉缩放比例），以自适应后的尺寸为基准
+    const dw = baseWidth + dx / scale
+    const dh = baseHeight + dy / scale
     if (dw <= 0 || dh <= 0) return
     this.width = dw
     this.height = dh
@@ -563,8 +577,9 @@ export class Previewer {
     position: IElementPosition | null = null
   ) {
     const { scale } = this.options
-    const elementWidth = element.width! * scale
-    const elementHeight = element.height! * scale
+    const { width: docWidth, height: docHeight } = this._getElementSize(element)
+    const elementWidth = docWidth * scale
+    const elementHeight = docHeight * scale
     // 尺寸预览
     this._updateResizerSizeView(elementWidth, elementHeight)
     // 优先使用浮动位置信息
@@ -581,11 +596,11 @@ export class Previewer {
     // 更新预览包围框尺寸
     this._updateResizerRect(elementWidth, elementHeight)
     this.resizerSelection.style.display = 'block'
-    // 缓存基础信息
+    // 缓存基础信息（文档单位，mouseup 时直接写回 element.width/height）
     this.curElement = element
     this.curPosition = position
-    this.width = elementWidth
-    this.height = elementHeight
+    this.width = docWidth
+    this.height = docHeight
   }
 
   public clearResizer() {

@@ -2235,6 +2235,20 @@ export class Draw {
               metrics.width = availContent + padLR
               metrics.height = adaptiveHeight + padTB
               metrics.boundingBoxDescent = adaptiveHeight + padTB
+              console.log(
+                '[tableBorderDebug] ' +
+                  JSON.stringify({
+                    stage: 'image-adaptive-compute',
+                    id: element.id,
+                    availableWidth,
+                    elementWidth,
+                    padLR,
+                    adaptiveHeight,
+                    imgLiveWidth: element.imgLiveWidth,
+                    imgLiveHeight: element.imgLiveHeight,
+                    metricsHeight: metrics.height
+                  })
+              )
             } else {
               // 非自适应时清除可能残留的临时尺寸，回退到 element.width/height
               element.imgLiveWidth = undefined
@@ -3744,6 +3758,15 @@ export class Draw {
           const fragmentTdList = fragment
             ? this.tableParticle.getFragmentTdList(element, fragment)
             : element.trList!.flatMap(tr => tr.tdList)
+          console.log(
+            '[tableBorderDebug] ' +
+              JSON.stringify({
+                stage: 'cell-content-before',
+                tableId: element.id,
+                pageNo,
+                tdCount: fragmentTdList.length
+              })
+          )
           for (const td of fragmentTdList) {
             const tdPaddingWidth =
               (td.tdPadding ??
@@ -3801,6 +3824,18 @@ export class Draw {
             })
             ctx.restore()
           }
+          console.log(
+            '[tableBorderDebug] ' +
+              JSON.stringify({
+                stage: 'cell-content-after',
+                tableId: element.id,
+                pageNo,
+                tdCount: fragmentTdList.length
+              })
+          )
+          // 单元格内容（尤其是自适应图片）绘制在边框之后会遮挡上下边框，
+          // 内容绘制完成后再描边，保证边框位于最上层
+          this.tableParticle.drawBorder(ctx, element, x, y, curRow.tableFragment)
         }
       }
       // 绘制列表样式

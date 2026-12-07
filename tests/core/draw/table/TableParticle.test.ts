@@ -260,6 +260,34 @@ describe('TableParticle', () => {
     expect(() => p.render(makeMockCtx(), t, 0, 0, fragment)).not.toThrow()
   })
 
+  it('render 只绘制背景，drawBorder 单独绘制边框', () => {
+    const t = makeTable()
+    p_compute(t)
+    t.borderType = TableBorder.ALL
+    t.borderColor = '#000'
+    const strokes: string[] = []
+    const ctx = new Proxy(
+      {},
+      {
+        get(_target, prop: string) {
+          if (prop === 'stroke') return () => strokes.push('stroke')
+          if (prop === 'measureText') {
+            return () => ({ width: 0, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 })
+          }
+          return () => {}
+        },
+        set() {
+          return true
+        }
+      }
+    ) as unknown as CanvasRenderingContext2D
+    const p = new TableParticle(tableDraw())
+    p.render(ctx, t, 0, 0)
+    expect(strokes).toHaveLength(0)
+    p.drawBorder(ctx, t, 0, 0)
+    expect(strokes.length).toBeGreaterThan(0)
+  })
+
   it('drawRange 各分支', () => {
     const t = makeTable()
     p_compute(t)

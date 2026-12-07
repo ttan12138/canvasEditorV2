@@ -139,6 +139,11 @@ const ICONS: Record<string, { vb: string; body: string }> = {
     body:
       '<path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/>'
   },
+  image: {
+    vb: '0 0 24 24',
+    body:
+      '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3.5 3.5L16 13l4 4"/>'
+  },
   settings: {
     vb: '0 0 24 24',
     body:

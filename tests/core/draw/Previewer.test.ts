@@ -85,6 +85,64 @@ describe('Previewer', () => {
     ).not.toThrow()
   })
 
+  it('updateResizer 使用自适应后的实际尺寸', () => {
+    const p = new Previewer(previewerDraw())
+    p.updateResizer(
+      {
+        value: 'x',
+        width: 200,
+        height: 100,
+        imgLiveWidth: 100,
+        imgLiveHeight: 50
+      } as any,
+      null
+    )
+    expect((p as any).resizerSelection.style.width).toBe('100px')
+    expect((p as any).resizerSelection.style.height).toBe('50px')
+    expect((p as any).resizerSize.innerText).toBe('100 × 50')
+    expect((p as any).width).toBe(100)
+    expect((p as any).height).toBe(50)
+  })
+
+  it('_mousedown 拖拽镜像使用自适应后的实际尺寸', () => {
+    const p = new Previewer(previewerDraw())
+    ;(p as any).curElement = {
+      value: 'x',
+      width: 200,
+      height: 100,
+      imgLiveWidth: 100,
+      imgLiveHeight: 50
+    }
+    const handle = (p as any).resizerHandleList[3]
+    ;(p as any)._mousedown({
+      target: handle,
+      x: 0,
+      y: 0,
+      preventDefault() {}
+    })
+    expect((p as any).resizerImage.style.width).toBe('100px')
+    expect((p as any).resizerImage.style.height).toBe('50px')
+  })
+
+  it('_mousemove 以自适应尺寸为基准计算新尺寸', () => {
+    const p = new Previewer(previewerDraw())
+    ;(p as any).curElement = {
+      value: 'x',
+      width: 200,
+      height: 100,
+      imgLiveWidth: 100,
+      imgLiveHeight: 50
+    }
+    ;(p as any).previewerDrawOption = { dragDisable: false }
+    ;(p as any).mousedownX = 0
+    ;(p as any).mousedownY = 0
+    ;(p as any).curHandleIndex = 3
+    ;(p as any)._mousemove({ x: 10, y: 0, preventDefault() {} })
+    expect((p as any).width).toBe(110)
+    expect((p as any).height).toBe(50)
+    expect((p as any).resizerSelection.style.width).toBe('110px')
+  })
+
   it('render 早退分支', () => {
     const p = new Previewer(previewerDraw())
     // 无 curElement

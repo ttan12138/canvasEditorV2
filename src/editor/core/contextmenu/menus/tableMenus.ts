@@ -15,7 +15,7 @@ const {
     BORDER,
     BORDER_ALL,
     BORDER_EMPTY,
-    // BORDER_DASH,
+    BORDER_DASH,
     BORDER_EXTERNAL,
     BORDER_INTERNAL,
     BORDER_TD,
@@ -85,15 +85,15 @@ export const tableMenus: IRegisterContextMenu[] = [
           command.executeTableBorderType(TableBorder.EMPTY)
         }
       },
-      // {
-      //   key: BORDER_DASH,
-      //   i18nPath: 'contextmenu.table.borderDash',
-      //   icon: 'border-dash',
-      //   when: isNotChildTableCell,
-      //   callback: (command: Command) => {
-      //     command.executeTableBorderType(TableBorder.DASH)
-      //   }
-      // },
+      {
+        key: BORDER_DASH,
+        i18nPath: 'contextmenu.table.borderDash',
+        icon: 'border-dash',
+        when: isNotChildTableCell,
+        callback: (command: Command) => {
+          command.executeTableBorderType(TableBorder.DASH)
+        }
+      },
       {
         key: BORDER_EXTERNAL,
         i18nPath: 'contextmenu.table.borderExternal',

@@ -5,6 +5,7 @@ import type {
   IImageCountConfig
 } from '../../editor/interface/Control'
 import type { IPlaceholderStyleSyncTarget } from '../../editor/interface/Editor'
+import { createDialogDrag } from '../../utils/dragDialog'
 import './dialog.css'
 
 export interface IDialogScriptTemplate {
@@ -406,6 +407,8 @@ export class Dialog {
   }[]
   /** script 快捷菜单的 document 监听清理函数 */
   private menuCleanups: (() => void)[]
+  /** 标题栏拖动控制器 */
+  private dialogDrag: ReturnType<typeof createDialogDrag> | null
 
   constructor(options: IDialogOptions) {
     this.options = options
@@ -415,6 +418,7 @@ export class Dialog {
     this.fieldGetters = new Map()
     this.dependents = []
     this.menuCleanups = []
+    this.dialogDrag = null
     this._render()
   }
 
@@ -1236,6 +1240,13 @@ export class Dialog {
     titleContainer.append(titleSpan)
     titleContainer.append(titleClose)
     dialogContainer.append(titleContainer)
+    // 标题栏拖动定位（关闭按钮不触发拖动）；双击标题栏复位
+    this.dialogDrag = createDialogDrag({
+      handle: titleContainer,
+      target: dialogContainer,
+      shouldIgnore: event => !!(event.target as HTMLElement)?.closest('i')
+    })
+    titleContainer.ondblclick = () => this.dialogDrag?.reset()
     // 选项容器
     const optionContainer = document.createElement('div')
     optionContainer.classList.add('ccc-dialog-option')
@@ -1325,6 +1336,8 @@ export class Dialog {
   }
 
   private _dispose() {
+    this.dialogDrag?.destroy()
+    this.dialogDrag = null
     for (const cleanup of this.menuCleanups) cleanup()
     this.menuCleanups = []
     this.mask?.remove()
