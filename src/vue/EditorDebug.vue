@@ -16,6 +16,7 @@ import {
   setAllControlEditable,
   setControlsEditableByPlaceholders,
   type IImageControlConfig,
+  type IPlaceholderTextControl,
   type IReplaceValueDetail,
   type ISetControlContentByPlaceholderPayload
 } from './control'
@@ -183,11 +184,33 @@ const loadMockData2 = () => {
 }
 
 // ============ 需求 3：获取所有带 placeholder 的文本控件值 ============
+const formatImageBase64ForDisplay = (value: string | null) => {
+  if (!value) return value
+  return value.replace(
+    /data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g,
+    match => {
+      const base64 = match.slice(match.indexOf(',') + 1)
+      if (base64.length <= 20) return base64
+      return `${base64.slice(0, 10)}--${base64.slice(-10)}--${base64.length}`
+    }
+  )
+}
+const formatPlaceholderControlsForDisplay = (
+  list: IPlaceholderTextControl[]
+) =>
+  list.map(item => ({
+    ...item,
+    value: formatImageBase64ForDisplay(item.value)
+  }))
 const listPlaceholderControls = () => {
   const command = cmd()
   if (!command) return
   const list = getPlaceholderTextControls(command)
-  resultText.value = JSON.stringify(list, null, 2)
+  resultText.value = JSON.stringify(
+    formatPlaceholderControlsForDisplay(list),
+    null,
+    2
+  )
   console.log('[需求3] 全部 placeholder 控件值', list)
 }
 

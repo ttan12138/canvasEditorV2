@@ -1,3 +1,4 @@
+import { ControlComponent } from '../../../dataset/enum/Control'
 import { EditorMode } from '../../../dataset/enum/Editor'
 import { IElement } from '../../../interface/Element'
 import { IPositionContext } from '../../../interface/Position'
@@ -47,6 +48,26 @@ export function isDragTargetEditable(draw: Draw): boolean {
   if (mode !== EditorMode.FORM) return true
   const { startIndex } = draw.getRange().getRange()
   return isEditableElement(draw.getElementList()[startIndex])
+}
+
+/** 光标落在单元格前导空元素/后缀时，就近寻找可编辑控件内容作为落点 */
+export function findEditableDragTargetIndex(draw: Draw): number {
+  const elementList = draw.getElementList()
+  const { startIndex } = draw.getRange().getRange()
+  const isTargetElement = (element?: IElement) =>
+    isEditableElement(element) &&
+    element?.controlComponent !== ControlComponent.POSTFIX &&
+    element?.controlComponent !== ControlComponent.POST_TEXT
+  if (isTargetElement(elementList[startIndex])) return startIndex
+  for (let i = startIndex - 1; i >= 0; i--) {
+    if (!elementList[i]?.controlId) continue
+    return isTargetElement(elementList[i]) ? i : -1
+  }
+  for (let i = startIndex + 1; i < elementList.length; i++) {
+    if (!elementList[i]?.controlId) continue
+    return isTargetElement(elementList[i]) ? i : -1
+  }
+  return -1
 }
 
 /** 判断两个拖拽位置上下文是否指向同一单元格 */

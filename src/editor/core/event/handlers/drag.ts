@@ -3,7 +3,10 @@ import { EditorMode } from '../../../dataset/enum/Editor'
 import { ElementType } from '../../../dataset/enum/Element'
 import { findParent } from '../../../utils'
 import { CanvasEvent } from '../CanvasEvent'
-import { isDragTargetEditable } from './dragEditability'
+import {
+  findEditableDragTargetIndex,
+  isDragTargetEditable
+} from './dragEditability'
 
 function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
@@ -46,7 +49,15 @@ function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
     rangeManager.setRange(curIndex, curIndex)
     position.setCursorPosition(positionList[curIndex])
   }
-  // 表单模式只接受可编辑单元格作为拖放目标
+  // 表单模式只接受可编辑单元格作为拖放目标。光标落在单元格前导空元素
+  // 或后缀时，就近收敛到可编辑控件内容，避免误判为不可编辑单元格。
+  if (!isDragTargetEditable(draw)) {
+    const editableIndex = findEditableDragTargetIndex(draw)
+    if (~editableIndex) {
+      draw.getRange().setRange(editableIndex, editableIndex)
+      position.setCursorPosition(positionList[editableIndex])
+    }
+  }
   if (!isDragTargetEditable(draw)) return
   const cursor = draw.getCursor()
   const {

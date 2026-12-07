@@ -6,6 +6,7 @@ import {
   applyControlImageSort,
   showControlImageDropIndicator
 } from '@/editor/core/event/handlers/controlImageDrag'
+import { ControlComponent } from '@/editor/dataset/enum/Control'
 import { EditorMode } from '@/editor/dataset/enum/Editor'
 import { ImageDisplay } from '@/editor/dataset/enum/Common'
 import { ElementType } from '@/editor/dataset/enum/Element'
@@ -93,7 +94,8 @@ const makeHost = (over: any = {}) => {
     getMode: () => over.mode ?? EditorMode.FORM,
     getPageContainer: () => pageContainer,
     getPosition: () => position,
-    getRange: () => ({ setRange: vi.fn(), getRange: () => ({ startIndex: 0 }) }),
+    getRange: () =>
+      over.range ?? { setRange: vi.fn(), getRange: () => ({ startIndex: 0 }) },
     getCursor: () => ({ drawCursor: vi.fn() }),
     getOptions: () => ({
       cursor: {
@@ -122,7 +124,7 @@ const makeHost = (over: any = {}) => {
     controlImageDrag: over.controlImageDrag ?? null,
     isAllowSelection: true
   }
-  return { host, draw, position, control, pageContainer, elements }
+  return { host, draw, position, control, pageContainer, elements, positionList }
 }
 
 const mouseEvt = (over: any = {}) =>
@@ -164,6 +166,28 @@ describe('drag.dragover', () => {
     expect(draw.setPageNo).toHaveBeenCalledWith(2)
     expect(position.setCursorPosition).toHaveBeenCalled()
     expect(evt.preventDefault).toHaveBeenCalled()
+  })
+
+  it('表单模式目标光标落在前导空元素时收敛到可编辑控件', () => {
+    let current: any = { startIndex: 0, endIndex: 0 }
+    const setRange = vi.fn((startIndex: number, endIndex: number) => {
+      current = { startIndex, endIndex }
+    })
+    const editableElement = {
+      value: '内',
+      controlId: 'target-control',
+      controlComponent: ControlComponent.VALUE,
+      control: { editable: true }
+    }
+    const elements: any[] = [{ value: '\u200b' }, editableElement]
+    const { host, pageContainer, position, positionList } = makeHost({
+      elements,
+      range: { setRange, getRange: () => current },
+      adjustPositionContext: { isTable: true, index: 0, tdValueIndex: 0 }
+    })
+    drag.dragover(mouseEvt({ target: pageContainer }), host)
+    expect(setRange).toHaveBeenLastCalledWith(1, 1)
+    expect(position.setCursorPosition).toHaveBeenLastCalledWith(positionList[1])
   })
 
   it('表格上下文 / 无 positionContext 早退', () => {

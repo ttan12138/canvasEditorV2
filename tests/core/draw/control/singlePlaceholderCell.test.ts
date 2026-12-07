@@ -89,7 +89,9 @@ describe('单占位符单元格全选判定', () => {
         trIndex: 1,
         tdIndex: 2,
         startIndex: 0,
-        endIndex: 2
+        endIndex: 2,
+        contentStartIndex: 0,
+        contentEndIndex: 1
       })
     })
 
@@ -112,7 +114,9 @@ describe('单占位符单元格全选判定', () => {
         trIndex: 0,
         tdIndex: 0,
         startIndex: 0,
-        endIndex: 2
+        endIndex: 2,
+        contentStartIndex: 0,
+        contentEndIndex: 1
       })
     })
 
@@ -130,7 +134,9 @@ describe('单占位符单元格全选判定', () => {
         trIndex: 0,
         tdIndex: 0,
         startIndex: 0,
-        endIndex: 4
+        endIndex: 4,
+        contentStartIndex: 0,
+        contentEndIndex: 3
       })
     })
 
@@ -231,14 +237,30 @@ describe('单占位符单元格全选判定', () => {
       expect(control.isSinglePlaceholderCellAllSelected()).toBe(true)
     })
 
-    it('鼠标选区未覆盖全部内容时返回 false', () => {
+    it('鼠标选区未覆盖全部文字时返回 false', () => {
       const control = new Control(
         makeDraw({
           td,
-          range: { startIndex: 0, endIndex: 1 }
+          range: { startIndex: 0, endIndex: 0 }
         })
       )
       expect(control.isSinglePlaceholderCellAllSelected()).toBe(false)
+    })
+
+    it('全选只覆盖文字（不含 POSTFIX）时仍判定为已全选', () => {
+      const valuedTd = makeCell([
+        ['c1', ControlComponent.PREFIX],
+        ['c1', ControlComponent.VALUE, 'a'],
+        ['c1', ControlComponent.VALUE, 'b'],
+        ['c1', ControlComponent.POSTFIX]
+      ])
+      const control = new Control(
+        makeDraw({
+          td: valuedTd,
+          range: { startIndex: 0, endIndex: 2 }
+        })
+      )
+      expect(control.isSinglePlaceholderCellAllSelected()).toBe(true)
     })
 
     it('带表格上下文的选区需校验 td/tr 索引，其它单元格不误命中', () => {

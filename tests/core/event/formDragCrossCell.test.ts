@@ -264,7 +264,7 @@ describe('表单模式跨单元格拖拽', () => {
     expect(control.emitControlContentChange).toHaveBeenCalledTimes(1)
   })
 
-  it('不可编辑控件（含后缀）拖拽到可编辑单元格：复制且不拆控件', () => {
+  it('不可编辑控件（含后缀）拖拽到可编辑单元格：复制真实内容且不拆源控件', () => {
     const ctrl = { type: ControlType.TEXT, editable: false }
     const { host, sourceList, targetList, evt } = makeEnv([
       element('', {
@@ -289,7 +289,7 @@ describe('表单模式跨单元格拖拽', () => {
       })
     ])
     mouseup(evt, host)
-    expect(targetList.map(el => el.value)).toEqual(['', '目标', '只', '读', '', ''])
+    expect(targetList.map(el => el.value)).toEqual(['', '目标', '只', '读', ''])
     expect(sourceList.map(el => el.value)).toEqual(['', '只', '读', ''])
   })
 
@@ -337,5 +337,126 @@ describe('表单模式跨单元格拖拽', () => {
     expect(targetList.map(el => el.value)).toEqual(['', '目标', '源', '文', ''])
     expect(targetList[2].size).toBe(70)
     expect(targetList[3].size).toBe(70)
+  })
+
+  it('从占位符控件拖出时只搬运真实内容，不搬运占位符文本与结构', () => {
+    const ctrl = { type: ControlType.TEXT, editable: true }
+    const { host, targetList, evt } = makeEnv([
+      element('', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PREFIX,
+        control: ctrl
+      }),
+      element('占', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PLACEHOLDER,
+        control: ctrl
+      }),
+      element('位', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PLACEHOLDER,
+        control: ctrl
+      }),
+      element('内', {
+        controlId: 'A',
+        controlComponent: ControlComponent.VALUE,
+        control: ctrl
+      }),
+      element('容', {
+        controlId: 'A',
+        controlComponent: ControlComponent.VALUE,
+        control: ctrl
+      }),
+      element('', {
+        controlId: 'A',
+        controlComponent: ControlComponent.POSTFIX,
+        control: ctrl
+      })
+    ])
+    host.cacheRange.endIndex = 5
+    mouseup(evt, host)
+    expect(targetList.map(el => el.value)).toEqual(['', '目标', '内', '容', ''])
+    expect(
+      targetList.some(el => el.controlComponent === ControlComponent.PLACEHOLDER)
+    ).toBe(false)
+  })
+
+  it('选区仅含占位符时不执行拖拽', () => {
+    const ctrl = { type: ControlType.TEXT, editable: true }
+    const { host, sourceList, targetList, evt } = makeEnv([
+      element('', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PREFIX,
+        control: ctrl
+      }),
+      element('占', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PLACEHOLDER,
+        control: ctrl
+      }),
+      element('位', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PLACEHOLDER,
+        control: ctrl
+      }),
+      element('', {
+        controlId: 'A',
+        controlComponent: ControlComponent.POSTFIX,
+        control: ctrl
+      })
+    ])
+    mouseup(evt, host)
+    expect(targetList.map(el => el.value)).toEqual(['', '目标', ''])
+    expect(sourceList.map(el => el.value)).toEqual(['', '占', '位', ''])
+  })
+
+  it('选区结束于控件后缀时只搬运真实内容并保留源控件边界', () => {
+    const ctrl = { type: ControlType.TEXT, editable: true }
+    const { host, sourceList, targetList, evt } = makeEnv([
+      element('', {
+        controlId: 'A',
+        controlComponent: ControlComponent.PREFIX,
+        control: ctrl
+      }),
+      element('异', {
+        controlId: 'A',
+        controlComponent: ControlComponent.VALUE,
+        control: ctrl
+      }),
+      element('常', {
+        controlId: 'A',
+        controlComponent: ControlComponent.VALUE,
+        control: ctrl
+      }),
+      element('f', {
+        controlId: 'A',
+        controlComponent: ControlComponent.VALUE,
+        control: ctrl
+      }),
+      element('f', {
+        controlId: 'A',
+        controlComponent: ControlComponent.VALUE,
+        control: ctrl
+      }),
+      element('', {
+        controlId: 'A',
+        controlComponent: ControlComponent.POSTFIX,
+        control: ctrl
+      })
+    ])
+    mouseup(evt, host)
+    expect(targetList.map(el => el.value)).toEqual([
+      '',
+      '目标',
+      '异',
+      '常',
+      'f',
+      'f',
+      ''
+    ])
+    expect(sourceList.map(el => el.value)).toEqual(['', ''])
+    expect(
+      sourceList.map(el => el.controlComponent)
+    ).toEqual([ControlComponent.PREFIX, ControlComponent.POSTFIX])
   })
 })

@@ -303,21 +303,6 @@ export class TableParticle {
       borderExternalWidth
     } = element
     if (!colgroup || !trList) return
-    console.log(
-      '[tableBorderDebug] ' +
-        JSON.stringify({
-          stage: 'border',
-          tableId: element.id,
-          borderType,
-          tdCount: drawTdList.length,
-          fragment: fragment
-            ? {
-                startTrIndex: fragment.startTrIndex,
-                endTrIndex: fragment.endTrIndex
-              }
-            : null
-        })
-    )
     const {
       scale,
       table: { defaultBorderColor }
@@ -983,14 +968,6 @@ export class TableParticle {
       }
       ctx.restore()
     }
-    console.log(
-      '[tableBorderDebug] ' +
-        JSON.stringify({
-          stage: 'background',
-          tableId: element.id,
-          tdCount: drawTdList.length
-        })
-    )
   }
 
   public drawBorder(

@@ -189,9 +189,19 @@ export class CanvasEvent {
     const singlePlaceholderCell =
       this.draw.getControl().getSinglePlaceholderTdInfo()
     if (singlePlaceholderCell) {
-      const { startIndex, endIndex } = singlePlaceholderCell
+      const {
+        startIndex,
+        endIndex,
+        contentStartIndex,
+        contentEndIndex
+      } = singlePlaceholderCell
       this.range.setCellSelection(null)
-      this.range.setRange(startIndex, endIndex)
+      // 只选中控件内的文字内容，不把 PREFIX/POSTFIX 等结构标记纳入选区，
+      // 避免后续拖拽把占位符结构一并带走。
+      this.range.setRange(
+        contentStartIndex ?? startIndex,
+        contentEndIndex ?? endIndex
+      )
       this.draw.render({
         isSubmitHistory: false,
         isSetCursor: false,

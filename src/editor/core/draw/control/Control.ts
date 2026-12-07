@@ -1943,6 +1943,8 @@ export class Control {
     tdIndex: number
     startIndex: number
     endIndex: number
+    contentStartIndex: number
+    contentEndIndex: number
   } | null {
     const position = this.draw.getPosition()
     const context = position.getPositionContext()
@@ -1956,12 +1958,17 @@ export class Control {
     // 占位符无值时为 PLACEHOLDER，有值时为 VALUE，二者都视为有效占位符内容；
     // CHECKBOX/RADIO 等其它控件不属于此场景。
     let hasPlaceholderOrValue = false
-    for (const element of td.value) {
+    let firstContentIndex = -1
+    let lastContentIndex = -1
+    for (let i = 0; i < td.value.length; i++) {
+      const element = td.value[i]
       if (
         element.controlComponent === ControlComponent.PLACEHOLDER ||
         element.controlComponent === ControlComponent.VALUE
       ) {
         hasPlaceholderOrValue = true
+        if (firstContentIndex < 0) firstContentIndex = i
+        lastContentIndex = i
       }
       if (!element.controlId) {
         if (element.value && element.value !== ZERO) return null
@@ -1975,7 +1982,11 @@ export class Control {
       trIndex: context.trIndex ?? td.trIndex ?? 0,
       tdIndex: context.tdIndex ?? td.tdIndex ?? 0,
       startIndex: 0,
-      endIndex: td.value.length - 1
+      endIndex: td.value.length - 1,
+      // 选区约定：startIndex 是选区左侧元素，因此文字选区从首个内容元素的
+      // 前一位开始，到最后一个内容元素结束，不包含 PREFIX/POSTFIX 结构标记。
+      contentStartIndex: Math.max(firstContentIndex - 1, 0),
+      contentEndIndex: lastContentIndex
     }
   }
 
@@ -2011,10 +2022,14 @@ export class Control {
         return false
       }
     }
+    // 全选现在只覆盖文字内容（不含 PREFIX/POSTFIX），判定时同样以文字
+    // 区间为准；老调用方可能没有 content 字段，回退到整格索引保持兼容。
+    const contentStartIndex = info.contentStartIndex ?? info.startIndex
+    const contentEndIndex = info.contentEndIndex ?? info.endIndex
     return (
       range.startIndex >= 0 &&
-      range.startIndex <= info.startIndex &&
-      range.endIndex >= info.endIndex
+      range.startIndex <= contentStartIndex &&
+      range.endIndex >= contentEndIndex
     )
   }
 

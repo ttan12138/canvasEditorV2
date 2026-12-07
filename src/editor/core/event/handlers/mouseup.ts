@@ -201,16 +201,71 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
       return
     }
     // 是否是不可拖拽的控件结构元素
-    const dragElementList = cacheElementList.slice(
+    const sourceDragElementList = cacheElementList.slice(
       cacheStartIndex + 1,
       cacheEndIndex + 1
     )
+    const sourceFirstElement = sourceDragElementList[0]
+    const sourceLastElement = sourceDragElementList[sourceDragElementList.length - 1]
+    const isSameControl =
+      !!sourceFirstElement?.controlId &&
+      sourceFirstElement.controlId === sourceLastElement?.controlId
+    // 占位符提示文本不是实际内容：从占位符控件拖出时只搬运真实值/普通文本，
+    // 避免把 PREFIX/POSTFIX/PLACEHOLDER 标记一起写入目标造成控件结构异常
+    const isContainPlaceholder = sourceDragElementList.some(
+      element => element.controlComponent === ControlComponent.PLACEHOLDER
+    )
+    // 选区落在控件边界（VALUE...POSTFIX / PREFIX...VALUE）时同样只搬运真实内容，
+    // 否则边界上的 POSTFIX/PREFIX 会让 VALUE→POSTFIX 这类选区被判定为非法拖拽
+    const isValueToPostfix =
+      isSameControl &&
+      sourceFirstElement.controlComponent === ControlComponent.VALUE &&
+      sourceLastElement.controlComponent === ControlComponent.POSTFIX
+    const isPrefixToValue =
+      isSameControl &&
+      (sourceFirstElement.controlComponent === ControlComponent.PREFIX ||
+        sourceFirstElement.controlComponent === ControlComponent.PRE_TEXT) &&
+      sourceLastElement.controlComponent === ControlComponent.VALUE
+    const shouldTrimControlBoundary =
+      isContainPlaceholder || isValueToPostfix || isPrefixToValue
+    const dragElementList = shouldTrimControlBoundary
+      ? sourceDragElementList.filter(
+          element =>
+            !element.controlId ||
+            element.controlComponent === ControlComponent.VALUE
+        )
+      : sourceDragElementList
+    if (!dragElementList.length) {
+      draw.clearSideEffect()
+      draw.render({
+        curIndex: range.startIndex,
+        isCompute: false,
+        isSubmitHistory: false
+      })
+      return
+    }
+    // 裁剪边界后，源删除范围也必须收敛到真实内容，避免把 POSTFIX/PREFIX 一起删掉
+    const dragFirstIndex = cacheElementList.indexOf(dragElementList[0])
+    const dragLastIndex = cacheElementList.indexOf(
+      dragElementList[dragElementList.length - 1]
+    )
+    const sourceDeleteStartIndex = shouldTrimControlBoundary
+      ? Math.max(0, dragFirstIndex - 1)
+      : cacheStartIndex
+    const sourceDeleteEndIndex = shouldTrimControlBoundary
+      ? dragLastIndex
+      : cacheEndIndex
     const isContainControl = dragElementList.find(element => element.controlId)
     // 复制拖拽不删除源内容，无需保持源控件结构完整
     if (isContainControl && isSourceWritable) {
       // 仅允许 (最前/后元素不是控件 || 在控件前后 || 文本控件且是值) 拖拽
-      const cacheStartElement = cacheElementList[cacheStartIndex + 1]
-      const cacheEndElement = cacheElementList[cacheEndIndex]
+      // 边界被裁剪时按过滤后的真实内容判断，避免 VALUE→POSTFIX 被误拒
+      const cacheStartElement = shouldTrimControlBoundary
+        ? dragElementList[0]
+        : cacheElementList[cacheStartIndex + 1]
+      const cacheEndElement = shouldTrimControlBoundary
+        ? dragElementList[dragElementList.length - 1]
+        : cacheElementList[cacheEndIndex]
       const isAllowDragControl =
         ((!cacheStartElement.controlId ||
           cacheStartElement.controlComponent === ControlComponent.PREFIX) &&
@@ -291,8 +346,10 @@ export function mouseup(evt: MouseEvent, host: CanvasEvent) {
     // 缓存拖拽选区开始元素、位置、开始结束id
     const cacheStartElement = cacheElementList[cacheStartIndex]
     const cacheStartPosition = cachePositionList[cacheStartIndex]
-    const cacheRangeStartId = createDragId(cacheElementList[cacheStartIndex])
-    const cacheRangeEndId = createDragId(cacheElementList[cacheEndIndex])
+    const cacheRangeStartId = createDragId(
+      cacheElementList[sourceDeleteStartIndex]
+    )
+    const cacheRangeEndId = createDragId(cacheElementList[sourceDeleteEndIndex])
     // 设置拖拽值
     const replaceLength = replaceElementList.length
     let rangeStart = range.startIndex

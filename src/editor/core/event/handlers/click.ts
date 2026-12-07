@@ -18,9 +18,10 @@ export function getWordRangeBySegmenter(host: CanvasEvent): IRange | null {
   const paragraphText =
     paragraphInfo?.elementList
       ?.map(e =>
-        !e.type ||
-        (e.type !== ElementType.CONTROL &&
-          TEXTLIKE_ELEMENT_TYPE.includes(e.type))
+        e &&
+        (!e.type ||
+          (e.type !== ElementType.CONTROL &&
+            TEXTLIKE_ELEMENT_TYPE.includes(e.type)))
           ? e.value
           : ZERO
       )
@@ -59,20 +60,26 @@ export function getWordRangeByCursor(host: CanvasEvent): IRange | null {
   const cursorPosition = draw.getPosition().getCursorPosition()
   if (!cursorPosition) return null
   const { value, index } = cursorPosition
+  const elementList = draw.getElementList()
+  // 多次选中/切换上下文后，缓存的游标索引可能已不在当前元素列表内，
+  // 直接取值会读到 undefined 并在双击扩选时抛 TypeError。
+  if (index < 0 || index >= elementList.length || !elementList[index]) {
+    return null
+  }
   // 判断是否是数字或英文
   const LETTER_REG = draw.getLetterReg()
   let upCount = 0
   let downCount = 0
   const isNumber = NUMBER_LIKE_REG.test(value)
   if (isNumber || LETTER_REG.test(value)) {
-    const elementList = draw.getElementList()
     // 向上查询
     let upStartIndex = index - 1
     while (upStartIndex > 0) {
-      const value = elementList[upStartIndex].value
+      const preValue = elementList[upStartIndex]?.value
+      if (preValue === undefined) break
       if (
-        (isNumber && NUMBER_LIKE_REG.test(value)) ||
-        (!isNumber && LETTER_REG.test(value))
+        (isNumber && NUMBER_LIKE_REG.test(preValue)) ||
+        (!isNumber && LETTER_REG.test(preValue))
       ) {
         upCount++
         upStartIndex--
@@ -83,10 +90,11 @@ export function getWordRangeByCursor(host: CanvasEvent): IRange | null {
     // 向下查询
     let downStartIndex = index + 1
     while (downStartIndex < elementList.length) {
-      const value = elementList[downStartIndex].value
+      const nextValue = elementList[downStartIndex]?.value
+      if (nextValue === undefined) break
       if (
-        (isNumber && NUMBER_LIKE_REG.test(value)) ||
-        (!isNumber && LETTER_REG.test(value))
+        (isNumber && NUMBER_LIKE_REG.test(nextValue)) ||
+        (!isNumber && LETTER_REG.test(nextValue))
       ) {
         downCount++
         downStartIndex++

@@ -438,22 +438,6 @@ export class ImageParticle {
     const liveH = element.imgLiveHeight ?? element.height!
     const width = liveW * scale
     const height = liveH * scale
-    if (element.imgLiveWidth !== undefined || element.imgLiveHeight !== undefined) {
-      console.log(
-        '[tableBorderDebug] ' +
-          JSON.stringify({
-            stage: 'image-adaptive-draw',
-            id: element.id,
-            drawX,
-            drawY,
-            width,
-            height,
-            padL,
-            padT,
-            srcHead: String(element.value).slice(0, 32)
-          })
-      )
-    }
     if (this.imageCache.has(element.value)) {
       const img = this.imageCache.get(element.value)!
       this._drawImageWithCrop(ctx, img, element, drawX, drawY, width, height)
