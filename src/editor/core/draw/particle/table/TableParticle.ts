@@ -321,10 +321,10 @@ export class TableParticle {
     // 内边框
     const isInternalBorderType = borderType === TableBorder.INTERNAL
     ctx.save()
-    // 虚线
-    if (borderType === TableBorder.DASH) {
-      ctx.setLineDash([3, 3])
-    }
+    // 表格级虚线；单元格级虚线（选区设置）在逐格绘制时切换
+    const isTableDash = borderType === TableBorder.DASH
+    const setDash = (dash: boolean) => ctx.setLineDash(dash ? [3, 3] : [])
+    if (isTableDash) setDash(true)
     ctx.lineWidth = borderWidth * scale
     ctx.strokeStyle = borderColor || defaultBorderColor
     // 渲染边框
@@ -356,6 +356,8 @@ export class TableParticle {
       const width = td.width! * scale
       const x = Math.round(td.x! * scale + startX + width)
       const y = Math.round(td.y! * scale + startY + offsetY)
+      const isTdDash = !!td.borderDash
+      if (isTdDash !== isTableDash) setDash(isTdDash)
       ctx.translate(0.5, 0.5)
       // 绘制线条
       ctx.beginPath()
@@ -437,6 +439,7 @@ export class TableParticle {
         ctx.stroke()
       }
       ctx.translate(-0.5, -0.5)
+      if (isTdDash !== isTableDash) setDash(isTableDash)
     }
     ctx.restore()
   }

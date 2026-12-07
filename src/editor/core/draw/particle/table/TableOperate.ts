@@ -1554,11 +1554,70 @@ export class TableOperate {
     return [TdBorder.TOP, TdBorder.RIGHT, TdBorder.BOTTOM, TdBorder.LEFT]
   }
 
-  private getAdjacentTd(
+  private static readonly ALL_TD_BORDERS: TdBorder[] = [
+    TdBorder.TOP,
+    TdBorder.RIGHT,
+    TdBorder.BOTTOM,
+    TdBorder.LEFT
+  ]
+
+  /** 把整张表当作选区时，单个单元格应生效的边框；外框/内框按选区边界而非整表边界判断 */
+  private getSelectionBorderTypes(
+    td: ITd,
+    payload: TableBorder,
+    selectedTdList: ITd[]
+  ): TdBorder[] {
+    if (payload === TableBorder.EMPTY) return []
+    if (payload === TableBorder.ALL || payload === TableBorder.DASH) {
+      return [...TableOperate.ALL_TD_BORDERS]
+    }
+    return TableOperate.ALL_TD_BORDERS.filter(side => {
+      const hasSelectedNeighbor =
+        this.getAdjacentTdList(td, side, selectedTdList).length > 0
+      return payload === TableBorder.INTERNAL
+        ? hasSelectedNeighbor
+        : !hasSelectedNeighbor
+    })
+  }
+
+  /** 表格级边框只作用于选中单元格：先把整表固化为单元格边框，再仅改写选区 */
+  private applyTableBorderToSelection(
+    element: IElement,
+    allTdList: ITd[],
+    selectedTdList: ITd[],
+    payload: TableBorder
+  ) {
+    const oldBorderType = element.borderType || TableBorder.ALL
+    allTdList.forEach(td => {
+      td.borderTypes = this.getEffectiveTdBorderTypes(td, element, oldBorderType)
+      td.borderDash = oldBorderType === TableBorder.DASH
+    })
+    element.borderType = TableBorder.EMPTY
+    const selectedSet = new Set(selectedTdList)
+    selectedTdList.forEach(td => {
+      const borderTypes = this.getSelectionBorderTypes(
+        td,
+        payload,
+        selectedTdList
+      )
+      td.borderTypes = borderTypes
+      td.borderDash = payload === TableBorder.DASH
+      // 选区边界上被移除的边可能由选区外相邻单元格绘制，需同步移除对边
+      TableOperate.ALL_TD_BORDERS.forEach(side => {
+        if (borderTypes.includes(side)) return
+        const opposite = TableOperate.OPPOSITE_BORDER[side]
+        this.getAdjacentTdList(td, side, allTdList)
+          .filter(adjacent => !selectedSet.has(adjacent))
+          .forEach(adjacent => this.setTdBorder(adjacent, opposite, false))
+      })
+    })
+  }
+
+  private getAdjacentTdList(
     td: ITd,
     side: TdBorder,
     tdList: ITd[]
-  ): ITd | null {
+  ): ITd[] {
     const row = td.rowIndex ?? 0
     const col = td.colIndex ?? 0
     const rowSpan = td.rowspan || 1
@@ -1575,37 +1634,37 @@ export class TableOperate {
         targetCol < col + colSpan && targetCol + (target.colspan || 1) > col
       )
     }
+    const isNeighbor = (target: ITd, predicate: boolean) =>
+      target !== td && predicate
     if (side === TdBorder.LEFT) {
-      return (
-        tdList.find(
-          target =>
-            (target.colIndex ?? 0) + (target.colspan || 1) - 1 === col - 1 &&
-            rowOverlap(target)
-        ) || null
+      return tdList.filter(
+        target =>
+          isNeighbor(
+            target,
+            (target.colIndex ?? 0) + (target.colspan || 1) - 1 === col - 1
+          ) && rowOverlap(target)
       )
     }
     if (side === TdBorder.RIGHT) {
-      return (
-        tdList.find(
-          target =>
-            (target.colIndex ?? 0) === col + colSpan && rowOverlap(target)
-        ) || null
+      return tdList.filter(
+        target =>
+          isNeighbor(target, (target.colIndex ?? 0) === col + colSpan) &&
+          rowOverlap(target)
       )
     }
     if (side === TdBorder.TOP) {
-      return (
-        tdList.find(
-          target =>
-            (target.rowIndex ?? 0) + (target.rowspan || 1) - 1 === row - 1 &&
-            colOverlap(target)
-        ) || null
+      return tdList.filter(
+        target =>
+          isNeighbor(
+            target,
+            (target.rowIndex ?? 0) + (target.rowspan || 1) - 1 === row - 1
+          ) && colOverlap(target)
       )
     }
-    return (
-      tdList.find(
-        target =>
-          (target.rowIndex ?? 0) === row + rowSpan && colOverlap(target)
-      ) || null
+    return tdList.filter(
+      target =>
+        isNeighbor(target, (target.rowIndex ?? 0) === row + rowSpan) &&
+        colOverlap(target)
     )
   }
 
@@ -1630,26 +1689,34 @@ export class TableOperate {
     const element = this.getCurrentTableElement()
     if (!element) return
     const tdList = this.getAllTdList(element)
+    const selectedTdList = this.getSelectedCellTdList(element)
     const hasCustomBorder =
       element.borderType === TableBorder.EMPTY ||
       tdList.some(td => !!td.borderTypes?.length)
     if (
+      !selectedTdList.length &&
       !hasCustomBorder &&
       ((!element.borderType && payload === TableBorder.ALL) ||
         element.borderType === payload)
     ) {
       return
     }
-    // 表格级边框同样固化到单元格，保证工具栏状态与实际绘制一致
-    tdList.forEach(td => {
-      td.borderTypes = this.getEffectiveTdBorderTypes(
-        td,
+    if (selectedTdList.length) {
+      this.applyTableBorderToSelection(
         element,
-        payload,
-        true
+        tdList,
+        selectedTdList,
+        payload
       )
-    })
-    element.borderType = payload
+    } else {
+      // 无选区时表格级边框由 element.borderType 单一驱动：清空单元格级边框，
+      // 避免两套边框同时绘制，导致后续单元格级开关只改数据、不改变实际线条
+      tdList.forEach(td => {
+        delete td.borderTypes
+        delete td.borderDash
+      })
+      element.borderType = payload
+    }
     const { endIndex } = this.range.getRange()
     this.draw.render({
       curIndex: endIndex
@@ -1683,19 +1750,20 @@ export class TableOperate {
     const element = this.getCurrentTableElement()
     if (!element) return
     const allTdList = this.getAllTdList(element)
-    // 首次按单元格编辑时，把表格级边框固化为每个单元格边框，
+    // 按单元格编辑时，把表格级边框固化为每个单元格边框，
     // 并切换到单元格边框模式，否则表格级线会覆盖单元格的增删
-    if (
-      element.borderType !== TableBorder.EMPTY &&
-      !allTdList.some(td => !!td.borderTypes?.length)
-    ) {
+    if (element.borderType !== TableBorder.EMPTY) {
       allTdList.forEach(td => {
-        td.borderTypes = this.getEffectiveTdBorderTypes(
-          td,
-          element,
-          element.borderType || TableBorder.ALL,
-          true
-        )
+        td.borderTypes =
+          td.borderTypes !== undefined
+            ? [...td.borderTypes]
+            : this.getEffectiveTdBorderTypes(
+                td,
+                element,
+                element.borderType || TableBorder.ALL,
+                true
+              )
+        td.borderDash = element.borderType === TableBorder.DASH
       })
       element.borderType = TableBorder.EMPTY
     }
@@ -1706,11 +1774,11 @@ export class TableOperate {
     const opposite = TableOperate.OPPOSITE_BORDER[payload]
     selectedTdList.forEach(td => {
       this.setTdBorder(td, payload, isSetBorderType)
-      // 相邻单元格共享同一条线，需同步对边，否则线仍由邻格绘制
-      const adjacent = this.getAdjacentTd(td, payload, allTdList)
-      if (adjacent) {
+      // 相邻单元格共享同一条线，需同步全部对边（rowspan/colspan 时可能多格），
+      // 否则未同步的单元格仍会绘制该线，造成选中态与实际渲染不一致
+      this.getAdjacentTdList(td, payload, allTdList).forEach(adjacent => {
         this.setTdBorder(adjacent, opposite, isSetBorderType)
-      }
+      })
     })
     const { endIndex } = this.range.getRange()
     this.draw.render({

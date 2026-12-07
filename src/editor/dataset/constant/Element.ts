@@ -124,6 +124,7 @@ export const TABLE_TD_ZIP_ATTR: Array<keyof ITd> = [
   'verticalAlign',
   'backgroundColor',
   'borderTypes',
+  'borderDash',
   'slashTypes',
   'disabled',
   'deletable',

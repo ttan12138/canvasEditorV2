@@ -227,12 +227,12 @@ const TABLE_BORDER_ACTIONS: TableCellAction[] = [
     disabledInChildCell: true,
     run: c => c.executeTableBorderType(TableBorder.EMPTY)
   },
-  {
-    label: '虚框线',
-    icon: 'border-all',
-    disabledInChildCell: true,
-    run: c => c.executeTableBorderType(TableBorder.DASH)
-  },
+  // {
+  //   label: '虚框线',
+  //   icon: 'border-all',
+  //   disabledInChildCell: true,
+  //   run: c => c.executeTableBorderType(TableBorder.DASH)
+  // },
   {
     label: '外侧框线',
     icon: 'border-outside',

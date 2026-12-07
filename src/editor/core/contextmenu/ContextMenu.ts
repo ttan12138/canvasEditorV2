@@ -220,6 +220,8 @@ export class ContextMenu {
     const endElement = elementList[endIndex] || null
     // 当前区域
     const zone = this.draw.getZone().getZone()
+    // 与工具栏共用同一份边框/斜线选区状态，避免右键菜单选中态与实际渲染不一致
+    const tableRangeStyle = this.range.getTableRangeStyle()
     // 需求 4.2/12：将图片控件的删除开关注入上下文，供右键菜单 when 读取
     let imageCanDelete: boolean | undefined
     // 需求 11：将控件可编辑状态注入上下文，供右键菜单 when 读取（不可编辑时禁用删除）
@@ -243,6 +245,8 @@ export class ContextMenu {
       zone,
       isInTable: isTable,
       isInChildTableCell,
+      tdBorderTypes: tableRangeStyle.tdBorderTypes,
+      tdSlashTypes: tableRangeStyle.tdSlashTypes,
       trIndex: trIndex ?? null,
       tdIndex: tdIndex ?? null,
       tableElement,
@@ -301,6 +305,13 @@ export class ContextMenu {
             : menu.disabled === true
         if (isDisabled) {
           menuItem.classList.add('disabled')
+        }
+        const isActive =
+          typeof menu.active === 'function'
+            ? menu.active(this.context!)
+            : menu.active === true
+        if (isActive) {
+          menuItem.classList.add('active')
         }
         // 菜单事件
         if (menu.childMenus) {

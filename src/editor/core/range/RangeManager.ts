@@ -517,7 +517,7 @@ export class RangeManager {
   }
 
   /** 当前光标/选区的表格状态；失焦恢复样式时需保留，避免工具栏误判为表格外 */
-  private getTableRangeStyle(): Pick<
+  public getTableRangeStyle(): Pick<
     IRangeStyle,
     'isTable' | 'isChildTableCell' | 'tdBorderTypes' | 'tdSlashTypes'
   > {

@@ -15,7 +15,7 @@ const {
     BORDER,
     BORDER_ALL,
     BORDER_EMPTY,
-    BORDER_DASH,
+    // BORDER_DASH,
     BORDER_EXTERNAL,
     BORDER_INTERNAL,
     BORDER_TD,
@@ -49,6 +49,12 @@ const {
 const isNotChildTableCell = (payload: IContextMenuContext) =>
   !payload.isInChildTableCell
 
+// 与工具栏共用 RangeManager 计算的单元格边框/斜线状态
+const isTdBorderActive = (border: TdBorder) => (payload: IContextMenuContext) =>
+  !!payload.tdBorderTypes?.includes(border)
+const isTdSlashActive = (slash: TdSlash) => (payload: IContextMenuContext) =>
+  !!payload.tdSlashTypes?.includes(slash)
+
 export const tableMenus: IRegisterContextMenu[] = [
   {
     isDivider: true
@@ -58,11 +64,7 @@ export const tableMenus: IRegisterContextMenu[] = [
     i18nPath: 'contextmenu.table.border',
     icon: 'border-all',
     when: payload => {
-      return (
-        !payload.isReadonly &&
-        payload.isInTable &&
-        !payload.isFormMode
-      )
+      return !payload.isReadonly && payload.isInTable && !payload.isFormMode
     },
     childMenus: [
       {
@@ -83,15 +85,15 @@ export const tableMenus: IRegisterContextMenu[] = [
           command.executeTableBorderType(TableBorder.EMPTY)
         }
       },
-      {
-        key: BORDER_DASH,
-        i18nPath: 'contextmenu.table.borderDash',
-        icon: 'border-dash',
-        when: isNotChildTableCell,
-        callback: (command: Command) => {
-          command.executeTableBorderType(TableBorder.DASH)
-        }
-      },
+      // {
+      //   key: BORDER_DASH,
+      //   i18nPath: 'contextmenu.table.borderDash',
+      //   icon: 'border-dash',
+      //   when: isNotChildTableCell,
+      //   callback: (command: Command) => {
+      //     command.executeTableBorderType(TableBorder.DASH)
+      //   }
+      // },
       {
         key: BORDER_EXTERNAL,
         i18nPath: 'contextmenu.table.borderExternal',
@@ -121,6 +123,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             i18nPath: 'contextmenu.table.borderTdTop',
             icon: 'border-td-top',
             when: () => true,
+            active: isTdBorderActive(TdBorder.TOP),
             callback: (command: Command) => {
               command.executeTableTdBorderType(TdBorder.TOP)
             }
@@ -130,6 +133,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             i18nPath: 'contextmenu.table.borderTdRight',
             icon: 'border-td-right',
             when: () => true,
+            active: isTdBorderActive(TdBorder.RIGHT),
             callback: (command: Command) => {
               command.executeTableTdBorderType(TdBorder.RIGHT)
             }
@@ -139,6 +143,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             i18nPath: 'contextmenu.table.borderTdBottom',
             icon: 'border-td-bottom',
             when: () => true,
+            active: isTdBorderActive(TdBorder.BOTTOM),
             callback: (command: Command) => {
               command.executeTableTdBorderType(TdBorder.BOTTOM)
             }
@@ -148,6 +153,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             i18nPath: 'contextmenu.table.borderTdLeft',
             icon: 'border-td-left',
             when: () => true,
+            active: isTdBorderActive(TdBorder.LEFT),
             callback: (command: Command) => {
               command.executeTableTdBorderType(TdBorder.LEFT)
             }
@@ -157,6 +163,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             i18nPath: 'contextmenu.table.borderTdForward',
             icon: 'border-td-forward',
             when: isNotChildTableCell,
+            active: isTdSlashActive(TdSlash.FORWARD),
             callback: (command: Command) => {
               command.executeTableTdSlashType(TdSlash.FORWARD)
             }
@@ -166,6 +173,7 @@ export const tableMenus: IRegisterContextMenu[] = [
             i18nPath: 'contextmenu.table.borderTdBack',
             icon: 'border-td-back',
             when: isNotChildTableCell,
+            active: isTdSlashActive(TdSlash.BACK),
             callback: (command: Command) => {
               command.executeTableTdSlashType(TdSlash.BACK)
             }
@@ -221,11 +229,7 @@ export const tableMenus: IRegisterContextMenu[] = [
     i18nPath: 'contextmenu.table.insertRowCol',
     icon: 'insert-row-col',
     when: payload => {
-      return (
-        !payload.isReadonly &&
-        payload.isInTable &&
-        !payload.isFormMode
-      )
+      return !payload.isReadonly && payload.isInTable && !payload.isFormMode
     },
     childMenus: [
       {
@@ -271,11 +275,7 @@ export const tableMenus: IRegisterContextMenu[] = [
     i18nPath: 'contextmenu.table.deleteRowCol',
     icon: 'delete-row-col',
     when: payload => {
-      return (
-        !payload.isReadonly &&
-        payload.isInTable &&
-        !payload.isFormMode
-      )
+      return !payload.isReadonly && payload.isInTable && !payload.isFormMode
     },
     childMenus: [
       {
@@ -312,11 +312,7 @@ export const tableMenus: IRegisterContextMenu[] = [
     i18nPath: 'contextmenu.table.mergeCell',
     icon: 'merge-cell',
     when: payload => {
-      return (
-        !payload.isReadonly &&
-        payload.isCrossRowCol &&
-        !payload.isFormMode
-      )
+      return !payload.isReadonly && payload.isCrossRowCol && !payload.isFormMode
     },
     callback: (command: Command) => {
       command.executeMergeTableCell()

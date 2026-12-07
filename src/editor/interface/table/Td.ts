@@ -51,6 +51,8 @@ export interface ITd {
   verticalAlign?: VerticalAlign
   backgroundColor?: string
   borderTypes?: TdBorder[]
+  /** 单元格级虚线边框；表格级虚线通过 element.borderType 表达 */
+  borderDash?: boolean
   slashTypes?: TdSlash[]
   mainHeight?: number // 内容 + 内边距高度
   realHeight?: number // 真实高度（包含跨列）

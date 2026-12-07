@@ -40,6 +40,14 @@
   background: rgba(25, 55, 88, 0.04);
 }
 
+.ce-contextmenu-content .ce-contextmenu-item.active {
+  background: rgba(25, 55, 88, 0.08);
+}
+
+.ce-contextmenu-content .ce-contextmenu-item.active span {
+  color: #195892;
+}
+
 .ce-contextmenu-content .ce-contextmenu-item.disabled {
   cursor: not-allowed;
   opacity: 0.4;

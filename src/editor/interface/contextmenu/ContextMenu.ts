@@ -4,6 +4,7 @@ import { DeepRequired } from '../Common'
 import { IEditorOption } from '../Editor'
 import { IElement } from '../Element'
 import type { ITd } from '../table/Td'
+import { TdBorder, TdSlash } from '../../dataset/enum/table/Table'
 
 export interface IContextMenuContext {
   startElement: IElement | null
@@ -19,6 +20,9 @@ export interface IContextMenuContext {
   isInTable: boolean
   /** 右键命中子表容器或其内部生成的子表单元格 */
   isInChildTableCell?: boolean
+  /** 当前选中单元格均已设置的边框/斜线；未选中单元格时为 null */
+  tdBorderTypes?: TdBorder[] | null
+  tdSlashTypes?: TdSlash[] | null
   isCrossRowCol: boolean
   zone: EditorZone
   /** 需求 4.2/12：图片控件右键删除开关（控件级 imageCanDelete，由上下文注入） */
@@ -46,6 +50,8 @@ export interface IRegisterContextMenu {
   disable?: boolean
   /** 为 true 时渲染但置灰不可点击 */
   disabled?: boolean | ((payload: IContextMenuContext) => boolean)
+  /** 为 true 时渲染选中态（边框/斜线开关等） */
+  active?: boolean | ((payload: IContextMenuContext) => boolean)
   when?: (payload: IContextMenuContext) => boolean
   callback?: (command: Command, context: IContextMenuContext) => void
   childMenus?: IRegisterContextMenu[]
