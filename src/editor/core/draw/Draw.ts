@@ -45,6 +45,7 @@ import {
   IEditorResult,
   ISetValueOption
 } from '../../interface/Editor'
+import { ISetControlValueOption } from '../../interface/Control'
 import {
   IElement,
   IElementMetrics,
@@ -4311,6 +4312,59 @@ export class Draw {
       isFocus
     })
     return curIndex
+  }
+
+  /** 读取指定图片控件（缺省全部）的值，用于初始化替换后刷新历史基线 */
+  public getImageControlValues(ids?: string[]): Map<string, IElement[]> | null {
+    const idList = ids?.length
+      ? ids
+      : Array.from(
+          new Set(
+            this.control
+              .getList()
+              .map(element => element.controlId)
+              .filter((id): id is string => !!id)
+          )
+        )
+    const imageValues = new Map<string, IElement[]>()
+    for (const id of idList) {
+      const values = this.control.getValueById({ id })
+      const elementList = values.find(
+        value =>
+          value.imageControl === true ||
+          !!value.elementList?.some(
+            element => element.type === ElementType.IMAGE
+          )
+      )?.elementList
+      if (!elementList?.length) continue
+      imageValues.set(id, deepClone(elementList))
+    }
+    return imageValues.size ? imageValues : null
+  }
+
+  /** 回填图片值且不产生历史检查点、不清空重做栈 */
+  public restoreImageControlValues(values: Map<string, IElement[]> | null) {
+    if (!values?.size) return
+    const payload: ISetControlValueOption[] = []
+    values.forEach((elementList, id) => {
+      payload.push({ id, value: elementList })
+    })
+    if (!payload.length) return
+    const originMaxRecordCount = this.options.historyMaxRecordCount
+    try {
+      this.options.historyMaxRecordCount = 0
+      this.control.setValueListById(payload)
+    } finally {
+      this.options.historyMaxRecordCount = originMaxRecordCount
+    }
+  }
+
+  /** 初始化图片替换后调用，仅刷新目标控件在已有检查点中的图片基线 */
+  public rebaseHistoryImageValues(ids?: string[]) {
+    const values = this.getImageControlValues(ids)
+    if (values) {
+      this.historyManager.rebaseImageValues(values)
+    }
   }
 
   public submitHistory(curIndex: number | undefined) {

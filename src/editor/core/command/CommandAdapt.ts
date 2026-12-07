@@ -3408,6 +3408,22 @@ export class CommandAdapt {
     return this.draw.getControl().getPlaceholderStyleById(payload.id)
   }
 
+  /**
+   * 初始化图片替换：内部写入不生成撤销检查点，结束后仅把目标控件的当前图片值
+   * 刷入已有检查点，避免之后撤销文本时把初始化的图片一起还原。
+   */
+  public executeInitialImageReplacement(ids: string[], fn: () => void) {
+    const options = this.options
+    const originMaxRecordCount = options.historyMaxRecordCount
+    options.historyMaxRecordCount = 0
+    try {
+      fn()
+    } finally {
+      options.historyMaxRecordCount = originMaxRecordCount
+      this.draw.rebaseHistoryImageValues(ids)
+    }
+  }
+
   public setControlValue(payload: ISetControlValueOption) {
     this.draw.getControl().setValueListById([payload])
   }

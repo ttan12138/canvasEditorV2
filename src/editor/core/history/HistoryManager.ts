@@ -1,3 +1,4 @@
+import type { IElement } from '../../interface/Element'
 import { Draw } from '../draw/Draw'
 
 interface HistoryEntry {
@@ -14,8 +15,10 @@ export class HistoryManager {
   private undoStack: Array<HistoryEntry> = []
   private redoStack: Array<HistoryEntry> = []
   private maxRecordCount: number
+  private draw: Draw
 
   constructor(draw: Draw) {
+    this.draw = draw
     // 忽略第一次历史记录
     this.maxRecordCount = draw.getOptions().historyMaxRecordCount + 1
   }
@@ -46,6 +49,23 @@ export class HistoryManager {
     while (this.undoStack.length > this.maxRecordCount) {
       this.undoStack.shift()
     }
+  }
+
+  /**
+   * 初始化程序化替换图片后调用：把当前图片值作为已有检查点的基线。
+   * 这样这些老检查点被撤销恢复时仍保留初始化后的图片，而之后由用户操作
+   * 产生的新检查点不受影响，仍可正常撤销图片的修改/删除/缩放。
+   */
+  public rebaseImageValues(values: Map<string, IElement[]>) {
+    const wrap = (entry: HistoryEntry) => {
+      const originRestore = entry.restore
+      entry.restore = () => {
+        originRestore()
+        this.draw.restoreImageControlValues(values)
+      }
+    }
+    this.undoStack.forEach(wrap)
+    this.redoStack.forEach(wrap)
   }
 
   public isCanUndo(): boolean {

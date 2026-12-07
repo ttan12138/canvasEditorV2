@@ -689,32 +689,45 @@ export async function setControlValueByPlaceholder(
       }
       return el
     })
-    command.executeSetControlValue({ id, value: elements })
-    // 需求 4/12：标记图片控件并写入拖拽配置（draggable 为控件级）
-    command.executeSetControlProperties({
-      id,
-      properties: {
-        imageControl: true,
-        ...(payload.draggable === undefined
-          ? {}
-          : { imageDraggable: payload.draggable }),
-        // 需求 4.2/12：canDelete 写为控件级 imageCanDelete（图片级 canDelete 会被
-        // formatElementList 的白名单剥离，控件级属性保存在 control 对象中可保留）
-        ...(payload.canDelete === undefined
-          ? {}
-          : { imageCanDelete: payload.canDelete }),
-        // 需求 4.3/12：resize 写为控件级 imageResizable（默认 true，
-        // 控件内图片是否显示 resize 句柄，由 mousedown 读取此属性决定是否绘制）
-        ...(payload.resize === undefined
-          ? {}
-          : { imageResizable: payload.resize }),
-        // 需求 4.5：swappable 写为控件级 imageSwappable（图片级 swappable
-        // 会被 formatElementList 剥离，控件级属性保存在 control 对象中可保留）
-        ...(payload.swappable === undefined
-          ? {}
-          : { imageSwappable: payload.swappable })
-      }
-    })
+    // 自动判定初始化：当前无图片内容且即将写入非空图片时，视为初始化，不生成
+    // 撤销检查点，并刷新已有检查点的图片基线；其它替换一律正常进入撤销历史。
+    const currentValues = command.getControlValue({ id })
+    const isInitialImage =
+      !hasNonEmptyImageValue(currentValues) &&
+      elements.some(element => element.type === ElementType.IMAGE && !!element.value)
+    const applyImageValue = () => {
+      command.executeSetControlValue({ id, value: elements })
+      // 需求 4/12：标记图片控件并写入拖拽配置（draggable 为控件级）
+      command.executeSetControlProperties({
+        id,
+        properties: {
+          imageControl: true,
+          ...(payload.draggable === undefined
+            ? {}
+            : { imageDraggable: payload.draggable }),
+          // 需求 4.2/12：canDelete 写为控件级 imageCanDelete（图片级 canDelete 会被
+          // formatElementList 的白名单剥离，控件级属性保存在 control 对象中可保留）
+          ...(payload.canDelete === undefined
+            ? {}
+            : { imageCanDelete: payload.canDelete }),
+          // 需求 4.3/12：resize 写为控件级 imageResizable（默认 true，
+          // 控件内图片是否显示 resize 句柄，由 mousedown 读取此属性决定是否绘制）
+          ...(payload.resize === undefined
+            ? {}
+            : { imageResizable: payload.resize }),
+          // 需求 4.5：swappable 写为控件级 imageSwappable（图片级 swappable
+          // 会被 formatElementList 剥离，控件级属性保存在 control 对象中可保留）
+          ...(payload.swappable === undefined
+            ? {}
+            : { imageSwappable: payload.swappable })
+        }
+      })
+    }
+    if (isInitialImage) {
+      command.executeInitialImageReplacement([id], applyImageValue)
+    } else {
+      applyImageValue()
+    }
   }
   return true
   }
@@ -1057,6 +1070,22 @@ function findControlIdsByPlaceholder(command: Command, name: string): string[] {
     if (values.some(item => item.placeholder === name)) result.push(id)
   }
   return result
+}
+
+/** 判断控件当前是否已有非空图片内容（初始化判定的依据） */
+function hasNonEmptyImageValue(
+  values: ReturnType<Command['getControlValue']>
+): boolean {
+  if (!values?.length) return false
+  return values.some(
+    value =>
+      (!!value.imageControl &&
+        typeof value.value === 'string' &&
+        value.value.length > 0) ||
+      (value.elementList ?? []).some(
+        element => element.type === ElementType.IMAGE && !!element.value
+      )
+  )
 }
 
 /** 判断控件是否为图片控件（显式标记，或值元素全部为图片） */

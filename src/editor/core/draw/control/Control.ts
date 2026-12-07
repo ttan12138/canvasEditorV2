@@ -1453,7 +1453,23 @@ export class Control {
               next.controlComponent === ControlComponent.VALUE &&
               !isElementTraceDeleted(next)
             ) {
-              text += next.value
+              if (next.type === ElementType.IMAGE) {
+                // 图片的值、尺寸、内边距、题注都纳入签名，保证用户修改/删除/resize 可撤销；
+                // 初始化程序化替换由调用方刷新历史基线，不生成新的检查点。
+                const caption = next.imgCaption
+                  ? JSON.stringify(next.imgCaption)
+                  : ''
+                text += [
+                  'IMG',
+                  next.value,
+                  next.width ?? '',
+                  next.height ?? '',
+                  next.padding?.join(',') ?? '',
+                  caption
+                ].join('|')
+              } else {
+                text += next.value
+              }
             }
             j++
           }

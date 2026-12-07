@@ -120,6 +120,7 @@ export class Command {
   public executeDeleteGroup: CommandAdapt['deleteGroup']
   public executeLocationGroup: CommandAdapt['locationGroup']
   public executeSetZone: CommandAdapt['setZone']
+  public executeInitialImageReplacement: CommandAdapt['executeInitialImageReplacement']
   public executeSetControlValue: CommandAdapt['setControlValue']
   public executeSetControlValueList: CommandAdapt['setControlValueList']
   public executeClearAnnotation: CommandAdapt['clearAnnotation']
@@ -685,6 +686,10 @@ export class Command {
     this.getTableCells = adapt.getTableCells.bind(adapt)
     this.getElementById = adapt.getElementById.bind(adapt)
     // 控件
+    this.executeInitialImageReplacement = this.wrap(
+      'executeInitialImageReplacement',
+      adapt.executeInitialImageReplacement.bind(adapt)
+    )
     this.executeSetControlValue = this.wrap(
       'executeSetControlValue',
       adapt.setControlValue.bind(adapt)
