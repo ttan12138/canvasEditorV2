@@ -118,6 +118,8 @@ export interface IControlBasic {
   imageCanDelete?: boolean
   /** 需求 4.3/12：控件内图片是否显示 resize 句柄用于调整尺寸（默认 true） */
   imageResizable?: boolean
+  /** 是否允许在占位符内容中粘贴图片（缺省 false，需显式开启） */
+  imagePasteEnabled?: boolean
   /** 需求 11：表单模式下控件是否可编辑（缺省可编辑，false 不可编辑） */
   editable?: boolean
   /** 需求：按 count 的图片尺寸/内边距预设（可视化配置，绑定到控件） */

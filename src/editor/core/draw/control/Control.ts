@@ -351,6 +351,22 @@ export class Control {
     return !!this.activeControl.getElement()?.control?.pasteDisabled
   }
 
+  /**
+   * 当前选区是否位于「禁止粘贴图片」的占位符内容内。
+   * 图片控件以图片为值，不受该开关限制；开关缺省视为不允许。
+   */
+  public getIsImagePasteDisabled(): boolean {
+    if (this.draw.isDesignMode()) return false
+    if (!this.getIsRangeWithinControl()) return false
+    const elementList = this.getElementList()
+    const { startIndex } = this.range.getRange()
+    const element = elementList[startIndex]
+    const control =
+      this.activeControl?.getElement()?.control ?? element?.control
+    if (!control || control.imageControl) return false
+    return control.imagePasteEnabled !== true
+  }
+
   // 通过索引找到控件并判断控件是否存在值
   public getIsExistValueByElementListIndex(
     elementList: IElement[],

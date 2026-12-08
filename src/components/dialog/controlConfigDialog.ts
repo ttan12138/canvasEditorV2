@@ -91,6 +91,14 @@ export function buildControlDialogData(
       value: existing?.imageControl ? 'true' : 'false'
     },
     {
+      type: 'switch',
+      label: '允许粘贴图片',
+      name: 'imagePasteEnabled',
+      value: existing?.imagePasteEnabled ? 'true' : 'false',
+      // 图像控件本身以图片为值，始终允许粘贴图片，无需该开关
+      showIf: { field: 'imageControl', equals: false }
+    },
+    {
       type: 'section',
       label: '图像控件配置',
       showIf: { field: 'imageControl', equals: true },
@@ -200,6 +208,7 @@ export function openControlConfigDialog(
       const imageCanDelete = toBool('imageCanDelete')
       const imageResizable = toBool('imageResizable')
       const imageSwappable = toBool('imageSwappable')
+      const imagePasteEnabled = toBool('imagePasteEnabled')
 
       // 按 count 的图片预设（四向 padding/width/height）
       const countConfigs: IImageCountConfig[] = []
@@ -279,7 +288,8 @@ export function openControlConfigDialog(
           imageDraggable,
           imageCanDelete,
           imageResizable,
-          imageSwappable
+          imageSwappable,
+          imagePasteEnabled
         }
         if (countConfigs.length) properties.imageCountConfigs = countConfigs
         if (Object.keys(defaultImageConfig).length) {
@@ -300,7 +310,8 @@ export function openControlConfigDialog(
           imageDraggable,
           imageCanDelete,
           imageResizable,
-          imageSwappable
+          imageSwappable,
+          imagePasteEnabled
         }
         if (countConfigs.length) control.imageCountConfigs = countConfigs
         if (Object.keys(defaultImageConfig).length) {

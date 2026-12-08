@@ -21,6 +21,23 @@ import { IOverrideResult } from '../../override/Override'
 import { normalizeLineBreak } from '../../../utils'
 import { applyPlaceholderPasteStyle } from '../../../utils/placeholderStyleSync'
 
+/** 从粘贴内容中剔除图片元素（含虚拟元素 valueList 内嵌图片） */
+function removeImageElement(elementList: IElement[]): IElement[] {
+  const result: IElement[] = []
+  for (const element of elementList) {
+    if (element.type === ElementType.IMAGE) continue
+    if (element.valueList?.length) {
+      const children = removeImageElement(element.valueList)
+      if (children.length) {
+        result.push({ ...element, valueList: children })
+      }
+      continue
+    }
+    result.push(element)
+  }
+  return result
+}
+
 export function pasteElement(host: CanvasEvent, elementList: IElement[]) {
   const draw = host.getDraw()
   if (
@@ -30,6 +47,12 @@ export function pasteElement(host: CanvasEvent, elementList: IElement[]) {
     draw.getControl().isSinglePlaceholderCellAllSelected?.()
   ) {
     return
+  }
+  // 占位符内容未开启图片粘贴时，从粘贴内容中剔除图片（HTML/内部剪贴板）
+  if (draw.getControl().getIsImagePasteDisabled?.()) {
+    const filtered = removeImageElement(elementList)
+    elementList.splice(0, elementList.length, ...filtered)
+    if (!elementList.length) return
   }
   const rangeManager = draw.getRange()
   const { startIndex } = rangeManager.getRange()
@@ -94,7 +117,8 @@ export function pasteImage(host: CanvasEvent, file: File | Blob) {
   if (
     draw.isReadonly() ||
     draw.isDisabled() ||
-    draw.getControl().isSinglePlaceholderCellAllSelected?.()
+    draw.getControl().isSinglePlaceholderCellAllSelected?.() ||
+    draw.getControl().getIsImagePasteDisabled?.()
   ) {
     return
   }
