@@ -30,4 +30,24 @@ describe('Backend 切换', () => {
     expect(editor.command.getText().main).toContain('backend switch')
     destroy()
   })
+
+  it('executeUpdateOptions 切换 backend 时同步重建渲染器', () => {
+    const { editor, container, destroy } = createTestEditor({
+      data: [{ value: 'backend switch' }],
+      options: { backend: BackendType.CANVAS }
+    })
+    editor.command.executeUpdateOptions({ backend: BackendType.SVG })
+    expect(
+      container.querySelector('.ce-page-container > svg')
+    ).not.toBeNull()
+    expect(container.querySelector('.ce-page-container > canvas')).toBeNull()
+    expect(editor.command.getOptions().backend).toBe(BackendType.SVG)
+
+    editor.command.executeUpdateOptions({ fontSize: 16 })
+    expect(editor.command.getOptions().backend).toBe(BackendType.SVG)
+    expect(
+      container.querySelector('.ce-page-container > svg')
+    ).not.toBeNull()
+    destroy()
+  })
 })

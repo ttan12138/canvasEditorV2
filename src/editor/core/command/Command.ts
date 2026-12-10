@@ -22,6 +22,7 @@ export class Command {
   public executeApplyPainterStyle: CommandAdapt['applyPainterStyle']
   public executeFormat: CommandAdapt['format']
   public executeFont: CommandAdapt['font']
+  public executeSetAllFont: CommandAdapt['setAllFont']
   public executeSize: CommandAdapt['size']
   public executeSizeAdd: CommandAdapt['sizeAdd']
   public executeSizeMinus: CommandAdapt['sizeMinus']
@@ -291,6 +292,10 @@ export class Command {
     this.executeFormat = this.wrap('executeFormat', adapt.format.bind(adapt))
     // 字体、字体大小、字体变大、字体变小、加粗、斜体、下划线、删除线、字体颜色、背景色
     this.executeFont = this.wrap('executeFont', adapt.font.bind(adapt))
+    this.executeSetAllFont = this.wrap(
+      'executeSetAllFont',
+      adapt.setAllFont.bind(adapt)
+    )
     this.executeSize = this.wrap('executeSize', adapt.size.bind(adapt))
     this.executeSizeAdd = this.wrap('executeSizeAdd', adapt.sizeAdd.bind(adapt))
     this.executeSizeMinus = this.wrap(

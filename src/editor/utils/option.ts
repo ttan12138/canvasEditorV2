@@ -259,6 +259,12 @@ export function mergeOption(
     ...options.focusPlaceholder
   }
 
+  // backend 只接受明确传入的 SVG，其余（含空串/undefined）回退 Canvas
+  const backend =
+    options.backend === BackendType.SVG
+      ? BackendType.SVG
+      : BackendType.CANVAS
+
   return {
     mode: EditorMode.EDIT,
     locale: 'zhCN',
@@ -294,7 +300,6 @@ export function mergeOption(
     pageMode: PageMode.PAGING,
     pageLayout: PageLayout.SINGLE,
     renderMode: RenderMode.SPEED,
-    backend: BackendType.CANVAS,
     defaultHyperlinkColor: '#0000FF',
     paperDirection: PaperDirection.VERTICAL,
     inactiveAlpha: 0.6,
@@ -313,6 +318,7 @@ export function mergeOption(
     // 正文渲染缩放比例：百分比输入，实际记录比例值（缺省 1 = 100%）
     bodyRenderScale: 1,
     ...options,
+    backend,
     ruleContext,
     lab: labOptions,
     table: tableOptions,

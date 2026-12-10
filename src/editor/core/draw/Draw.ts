@@ -977,6 +977,10 @@ export class Draw {
     return this.options
   }
 
+  public isSvgBackend(): boolean {
+    return !this.backend.canvas
+  }
+
   public getSearch(): Search {
     return this.search
   }

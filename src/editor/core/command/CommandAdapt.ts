@@ -161,7 +161,8 @@ import {
   isElementTraceDeleted,
   zipElementList,
   getAnchorElement,
-  pickSurroundElementList
+  pickSurroundElementList,
+  visitElementTree
 } from '../../utils/element'
 import { mergeOption } from '../../utils/option'
 import {
@@ -172,7 +173,12 @@ import {
   getPlaceholderTextStyleProperties
 } from '../../utils/placeholderStyleSync'
 import { print, printSvg } from '../../utils/print'
-import { buildPdfDocument, pdfToBase64, pdfToBlob } from '../../utils/pdf'
+import {
+  buildPdfDocument,
+  buildPdfFromSvg,
+  pdfToBase64,
+  pdfToBlob
+} from '../../utils/pdf'
 import type { jsPDF } from 'jspdf'
 import { compareElementList } from '../../utils/diff'
 import { getTableVisualLeftTop } from '../../utils/table'
@@ -700,6 +706,23 @@ export class CommandAdapt {
         isCompute: false
       })
     }
+  }
+
+  // 切换 SVG 后端等场景：把页眉、正文、页脚（含表格/值列表）全部字体统一为指定字体
+  public setAllFont(font: string) {
+    const elementLists = [
+      this.draw.getHeader().getElementList(),
+      this.draw.getOriginalMainElementList(),
+      this.draw.getFooter().getElementList()
+    ]
+    elementLists.forEach(elementList => {
+      visitElementTree(elementList, element => {
+        element.font = font
+      })
+    })
+    this.options.defaultFont = font
+    this.range.setDefaultStyle({ font })
+    this.draw.render({ isSetCursor: false, isSubmitHistory: true })
   }
 
   public size(payload: number, options?: IRichtextOption) {
@@ -2080,7 +2103,7 @@ export class CommandAdapt {
         pageDirections: this.draw.getPageDirectionList(),
         iframeInfoList: this.draw.getBlockParticle().pickIframeInfo()
       }
-      if (this.options.backend === BackendType.SVG) {
+      if (this.draw.isSvgBackend()) {
         const pageList = await this.draw.getSvgPageList(EditorMode.PRINT)
         await printSvg(pageList, printOptions)
       } else {
@@ -2096,8 +2119,7 @@ export class CommandAdapt {
       }
     }
   }
-  // TODO: 待补充SVG打印base64
-  // 生成当前文档的 PDF 文档实例（逐页以 JPEG 编码，体积小、合成快）
+  // 生成当前文档的 PDF 文档实例：SVG 模式保留矢量文字，Canvas 模式逐页 JPEG
   // preview=true 时使用较低像素比，适合快速预览
   private async buildPdfDoc(preview = false): Promise<jsPDF> {
     // 需求19：打印前清除临时批注样式（避免临时样式进入打印/PDF 输出）
@@ -2109,22 +2131,30 @@ export class CommandAdapt {
     if (scale !== 1) {
       this.draw.setPageScale(1)
     }
-    const base64List = await this.draw.getDataURL({
-      pixelRatio: ratio,
-      mode: EditorMode.PRINT,
-      mimeType: 'image/jpeg',
-      quality: 0.92
-    })
-    const doc = buildPdfDocument(base64List, {
-      width,
-      height,
-      direction: paperDirection,
-      pageDirections: this.draw.getPageDirectionList()
-    })
-    if (scale !== 1) {
-      this.draw.setPageScale(scale)
+    try {
+      const pdfOptions = {
+        width,
+        height,
+        direction: paperDirection,
+        pageDirections: this.draw.getPageDirectionList(),
+        pixelRatio: ratio
+      }
+      if (this.draw.isSvgBackend()) {
+        const pageList = await this.draw.getSvgPageList(EditorMode.PRINT)
+        return await buildPdfFromSvg(pageList, pdfOptions)
+      }
+      const base64List = await this.draw.getDataURL({
+        pixelRatio: ratio,
+        mode: EditorMode.PRINT,
+        mimeType: 'image/jpeg',
+        quality: 0.92
+      })
+      return buildPdfDocument(base64List, pdfOptions)
+    } finally {
+      if (scale !== 1) {
+        this.draw.setPageScale(scale)
+      }
     }
-    return doc
   }
 
   // 打印预览（调试）：在新标签页打开 PDF，使用 Blob URL 避免大段 base64 卡顿
@@ -3719,9 +3749,17 @@ export class CommandAdapt {
 
   public updateOptions(payload: IUpdateOption) {
     const newOption = mergeOption(payload)
+    const prevBackend = this.options.backend
     Object.entries(newOption).forEach(([key, value]) => {
+      // backend 只能通过 Draw.setBackend 同步切换渲染器，不能直接改配置
+      if (key === 'backend') return
       Reflect.set(this.options, key, value)
     })
+    if (payload.backend && payload.backend !== prevBackend) {
+      this.draw.setBackend(payload.backend)
+    } else {
+      this.options.backend = prevBackend
+    }
     // 占位符配置（size/font/color/maxLength）变更需重建占位符元素，使 render 立即生效
     if (payload.placeholder) {
       this.draw.refreshPlaceholder()

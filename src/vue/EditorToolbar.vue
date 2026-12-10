@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  BackendType,
   ListStyle,
   ListType,
   RowFlex,
@@ -93,6 +94,14 @@ const onDocxFileChange = (evt: Event) => {
 
 const style = computed(() => ctx.rangeStyle.value)
 
+// SVG 后端仅支持宋体：字体下拉收敛到宋体，切换后端后由选项弹窗统一重渲染
+const isSvgBackend = ref(false)
+const syncBackend = () => {
+  isSvgBackend.value =
+    ctx.getCommand()?.getOptions().backend === BackendType.SVG
+}
+onMounted(syncBackend)
+
 // 格式刷：复制选区样式后进入刷子模式，再次点击取消（单击模式应用一次后由编辑器自动清除）
 const painterActive = ref(false)
 const onPainter = () => {
@@ -138,6 +147,7 @@ const toggleDropdown = (name: string) => {
   ) {
     return
   }
+  if (name === 'font') syncBackend()
   activeDropdown.value = activeDropdown.value === name ? null : name
   if (activeDropdown.value !== 'table') {
     tableRow.value = 0
@@ -402,6 +412,12 @@ const FONT_OPTIONS: Array<{ family: string; label: string }> = [
   { family: 'Fantasy', label: 'Fantasy' }
 ]
 
+const fontOptions = computed(() =>
+  isSvgBackend.value
+    ? FONT_OPTIONS.filter(f => f.family === 'SimSun')
+    : FONT_OPTIONS
+)
+
 // 字号（与 index.html 菜单保持一致）
 const SIZE_OPTIONS: Array<{ size: number; label: string }> = [
   { size: 56, label: '初号' },
@@ -433,6 +449,7 @@ const currentRowMargin = computed(() => {
 })
 
 const currentFont = computed(() => {
+  if (isSvgBackend.value) return '宋体'
   const font = style.value?.font || 'Microsoft YaHei'
   return FONT_OPTIONS.find(f => f.family === font)?.label || font
 })
@@ -458,7 +475,8 @@ const isTitleActive = (level: TitleLevel | null) =>
 const isRowMarginActive = (rowMargin: number) =>
   style.value?.rowMargin === rowMargin
 
-const isFontActive = (family: string) => style.value?.font === family
+const isFontActive = (family: string) =>
+  isSvgBackend.value ? family === 'SimSun' : style.value?.font === family
 
 const isSizeActive = (size: number) => style.value?.size === size
 
@@ -583,7 +601,7 @@ const focusPlaceholderNow = () => {
             {{ currentFont }}
           </button>
           <ul v-if="activeDropdown === 'font'" class="ce-toolbar__options">
-            <li v-for="f in FONT_OPTIONS" :key="f.family" :class="{ 'is-active': isFontActive(f.family) }"
+            <li v-for="f in fontOptions" :key="f.family" :class="{ 'is-active': isFontActive(f.family) }"
               :style="{ fontFamily: f.family }" @click="runAllowed(c => c.executeFont(f.family)); closeDropdown()">
               {{ f.label }}
             </li>

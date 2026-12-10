@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import { useEditorContext } from './context'
+import { BackendType } from '../editor/dataset/enum/Editor'
 import type { IDefaultPlaceholderKeyGroup } from '../editor/interface/Editor'
 import {
   defaultPlaceholderKeyGroups,
@@ -11,6 +12,24 @@ import { createDialogDrag } from '../utils/dragDialog'
 
 const ctx = useEditorContext()
 const getCommand = () => ctx.getCommand()
+
+// SVG 后端仅支持宋体：选项中的字体项收敛为宋体，切换后端时统一重渲染文档
+const SVG_FONT_FAMILY = 'SimSun'
+const SVG_FONT_PATHS = [
+  'defaultFont',
+  'placeholder.font',
+  'pageNumber.font',
+  'watermark.font',
+  'annotation.font',
+  'imgCaption.font',
+  'lineNumber.font',
+  'pageBreak.font'
+]
+const isSvgBackend = ref(false)
+const syncSvgBackend = () => {
+  isSvgBackend.value =
+    getCommand()?.getOptions().backend === BackendType.SVG
+}
 
 const optDialog = reactive({ open: false })
 const optModel = reactive<Record<string, any>>({})
@@ -44,6 +63,8 @@ interface OptField {
   max?: number
   // list 类型：元素类型，number 表示数字数组，string 表示字符串数组（逗号分隔）
   itemType?: 'number' | 'string'
+  // number 类型：允许空值（写入 null，如 pageNumber.maxPageNo）
+  nullable?: boolean
   // 字段说明（在标签下方以小字展示）
   desc?: string
 }
@@ -73,18 +94,22 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'minSize', label: '最小字号', type: 'number', min: 1 },
       { path: 'maxSize', label: '最大字号', type: 'number', min: 1 },
       { path: 'defaultColor', label: '默认颜色', type: 'color' },
+      { path: 'defaultDirection', label: '正文方向', type: 'select', options: [{ label: '从左到右', value: 'ltr' }, { label: '从右到左', value: 'rtl' }, { label: '自动', value: 'auto' }] },
       { path: 'defaultBasicRowMarginHeight', label: '基础行高', type: 'number', min: 0 },
       { path: 'defaultRowMargin', label: '行上下边距', type: 'number', min: 0 },
       { path: 'defaultTabWidth', label: 'Tab 宽度', type: 'number', min: 0 },
       { path: 'defaultHyperlinkColor', label: '默认超链接色', type: 'color' },
+      { path: 'hangPunctuation', label: '标点悬挂', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] },
       { path: 'letterClass', label: '字母类', type: 'list', itemType: 'string' }
     ]
   },
   {
     group: '页面', fields: [
       { path: 'margins', label: '页边距[上,右,下,左]', type: 'padding' },
-      { path: 'pageMode', label: '分页模式', type: 'select', options: [{ label: '分页', value: 'paging' }, { label: '连续', value: 'continuity' }] },
-      { path: 'paperDirection', label: '纸张方向', type: 'select', options: [{ label: '纵向', value: 'vertical' }, { label: '横向', value: 'horizontal' }] },
+      { path: 'pageMode', label: '分页模式', type: 'select', options: [{ label: '分页', value: 'paging' }, { label: '连续', value: 'continuity' }], desc: '走专用命令重排页面，页面尺寸/页眉页脚会按模式重置' },
+      { path: 'pageLayout', label: '页面布局', type: 'select', options: [{ label: '单页', value: 'single' }, { label: '多页', value: 'multiple' }], desc: '走专用命令重排页面' },
+      { path: 'paperDirection', label: '纸张方向', type: 'select', options: [{ label: '纵向', value: 'vertical' }, { label: '横向', value: 'horizontal' }], desc: '走专用命令重算纸张尺寸' },
+      { path: 'backend', label: '渲染后端', type: 'select', options: [{ label: 'Canvas', value: 'canvas' }, { label: 'SVG', value: 'svg' }], desc: '走专用命令重建后端；切换会重建所有页面 DOM' },
       { path: 'wordBreak', label: '换行', type: 'select', options: [{ label: '按字符', value: 'break-all' }, { label: '按词', value: 'break-word' }] },
       { path: 'renderMode', label: '渲染模式', type: 'select', options: [{ label: '速度', value: 'speed' }, { label: '兼容', value: 'compatibility' }] },
       { path: 'maskMargin', label: '遮罩边距[上,右,下,左]', type: 'padding' },
@@ -99,7 +124,7 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'table.defaultBorderColor', label: '默认边框色', type: 'color' },
       { path: 'table.defaultTrMinHeight', label: '行最小高度', type: 'number', min: 1 },
       { path: 'table.defaultColMinWidth', label: '列最小宽度', type: 'number', min: 1 },
-      { path: 'table.cellSelectZone', label: '单元格选中热区宽度(px)', type: 'number', min: 0, desc: '点击单元格左边缘该宽度内仅选中单元格；拖动则多选。用于单元格级宽高单独调整' },
+      { path: 'table.cellSelectZone', label: '单元格选中热区宽度(px)', type: 'number', min: 0, desc: '' },
       { path: 'table.blockMargin', label: '块底部间距(px,未缩放)', type: 'number', min: 0 },
       { path: 'table.overflow', label: '超出滚动', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] }
     ]
@@ -115,7 +140,7 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'highlightAlpha', label: '高亮透明度', type: 'number', min: 0, max: 1, step: 0.1 },
       { path: 'highlightMarginHeight', label: '高亮上下边距', type: 'number', min: 0 },
       { path: 'inactiveAlpha', label: '非活跃透明度', type: 'number', min: 0, max: 1, step: 0.1 },
-      { path: 'bodyRenderScale', label: '正文渲染缩放比例', type: 'percent', min: 0, desc: '百分比输入（如 80 表示 80%），实际记录比例值 0.8；缺省 100 = 100%' }
+      { path: 'bodyRenderScale', label: '正文渲染缩放比例', type: 'percent', min: 0, desc: '' }
     ]
   },
   {
@@ -151,6 +176,9 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'pageNumber.font', label: '字体', type: 'text' },
       { path: 'pageNumber.color', label: '颜色', type: 'color' },
       { path: 'pageNumber.format', label: '格式', type: 'text' },
+      { path: 'pageNumber.rowFlex', label: '对齐', type: 'select', options: [{ label: '左', value: 'left' }, { label: '居中', value: 'center' }, { label: '右', value: 'right' }, { label: '起点', value: 'start' }, { label: '终点', value: 'end' }, { label: '两端', value: 'alignment' }, { label: '分散', value: 'justify' }] },
+      { path: 'pageNumber.numberType', label: '编号类型', type: 'select', options: [{ label: '阿拉伯', value: 'arabic' }, { label: '中文', value: 'chinese' }] },
+      { path: 'pageNumber.maxPageNo', label: '最大页码', type: 'number', min: 1, nullable: true, desc: '留空表示不限制（null）' },
       { path: 'pageNumber.startPageNo', label: '起始页码', type: 'number', min: 1, desc: '第一个显示页码的页面上展示的数字' },
       { path: 'pageNumber.fromPageNo', label: '起始页', type: 'number', min: 0, desc: '从第几页开始显示页码，0 表示第一页；1 表示跳过第一页' },
       { path: 'pageNumber.disabled', label: '禁用', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] }
@@ -177,7 +205,8 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'background.color', label: '颜色', type: 'color' },
       { path: 'background.image', label: '图片URL', type: 'text' },
       { path: 'background.size', label: '尺寸', type: 'select', options: [{ label: '包含', value: 'contain' }, { label: '覆盖', value: 'cover' }] },
-      { path: 'background.repeat', label: '重复', type: 'select', options: [{ label: '重复', value: 'repeat' }, { label: '不重复', value: 'no-repeat' }, { label: '横向', value: 'repeat-x' }, { label: '纵向', value: 'repeat-y' }] }
+      { path: 'background.repeat', label: '重复', type: 'select', options: [{ label: '重复', value: 'repeat' }, { label: '不重复', value: 'no-repeat' }, { label: '横向', value: 'repeat-x' }, { label: '纵向', value: 'repeat-y' }] },
+      { path: 'background.applyPageNumbers', label: '应用页码', type: 'list', itemType: 'number', desc: '背景仅应用于这些页码（逗号分隔，从 1 开始）；留空为全部页面' }
     ]
   },
   {
@@ -340,6 +369,7 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
       { path: 'checkbox.checkFillStyle', label: '勾填充', type: 'color' },
       { path: 'checkbox.checkStrokeStyle', label: '勾描边', type: 'color' },
       { path: 'checkbox.checkMarkColor', label: '勾颜色', type: 'color' },
+      { path: 'checkbox.markType', label: '勾选样式', type: 'select', options: [{ label: '对勾', value: 'check' }, { label: '叉号', value: 'cross' }] },
       { path: 'checkbox.verticalAlign', label: '垂直对齐', type: 'select', options: [{ label: '上', value: 'top' }, { label: '中', value: 'middle' }, { label: '下', value: 'bottom' }] }
     ]
   },
@@ -358,7 +388,8 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
     group: '图片标题', fields: [
       { path: 'imgCaption.color', label: '颜色', type: 'color' },
       { path: 'imgCaption.font', label: '字体', type: 'text' },
-      { path: 'imgCaption.size', label: '字号', type: 'number', min: 1 }
+      { path: 'imgCaption.size', label: '字号', type: 'number', min: 1 },
+      { path: 'imgCaption.top', label: '上偏移', type: 'number', min: 0 }
     ]
   },
   {
@@ -460,8 +491,24 @@ const optionGroups: { group: string; fields: OptField[] }[] = [
     ]
   },
   {
+    group: '段落拖拽', fields: [
+      { path: 'paragraphDrag.disabled', label: '禁用', type: 'select', options: [{ label: '是', value: 'true' }, { label: '否', value: 'false' }] },
+      { path: 'paragraphDrag.color', label: '拖拽指示色', type: 'color' }
+    ]
+  },
+  {
+    group: '脚注', fields: [
+      { path: 'footnote.size', label: '字号', type: 'number', min: 1 },
+      { path: 'footnote.color', label: '文字色', type: 'color' },
+      { path: 'footnote.lineColor', label: '分隔线色', type: 'color' },
+      { path: 'footnote.lineWidth', label: '分隔线宽', type: 'number', min: 0 },
+      { path: 'footnote.gap', label: '间距', type: 'number', min: 0 }
+    ]
+  },
+  {
     group: '实验/其他', fields: [
-      { path: 'lab.incrementalCompute', label: '增量计算', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] },
+      { path: 'incrementalCompute', label: '增量计算', type: 'select', options: [{ label: '是', value: 'true' }, { label: '否', value: 'false' }], desc: '行级增量计算；lab.incrementalCompute 已废弃' },
+      { path: 'historyRecordEditableOnly', label: '仅记录可编辑占位符', type: 'select', options: [{ label: '否', value: 'false' }, { label: '是', value: 'true' }] },
       { path: 'contextMenuDisableKeys', label: '禁用右键菜单键', type: 'list', itemType: 'string' },
       { path: 'shortcutDisableKeys', label: '禁用快捷键', type: 'list', itemType: 'string' },
       { path: 'historyMaxRecordCount', label: '历史最大记录数', type: 'number', min: 0 },
@@ -493,6 +540,7 @@ const isBoolSelect = (f: OptField): boolean =>
 const loadOptionsModel = () => {
   const cur = getCommand()?.getOptions()
   if (!cur) return
+  syncSvgBackend()
   optionGroups.forEach(g => g.fields.forEach(f => {
     const val = getOptByPath(cur, f.path)
     if (f.type === 'placeholderKeys') {
@@ -501,12 +549,12 @@ const loadOptionsModel = () => {
     } else if (f.type === 'placeholderStyleSync') {
       optModel[f.path] = Array.isArray(val)
         ? val.map(r => ({
-            placeholders: (r.placeholders || []).join(', '),
-            single: !!r.single,
-            singleTargets: r.singleTargets ?? [],
-            linked: !!r.single && !!r.linked,
-            linkedTargets: r.linkedTargets ?? []
-          }))
+          placeholders: (r.placeholders || []).join(', '),
+          single: !!r.single,
+          singleTargets: r.singleTargets ?? [],
+          linked: !!r.single && !!r.linked,
+          linkedTargets: r.linkedTargets ?? []
+        }))
         : []
     } else if (f.type === 'padding') {
       optModel[f.path] = Array.isArray(val) ? [...val] : [0, 0, 0, 0]
@@ -521,10 +569,18 @@ const loadOptionsModel = () => {
       optModel[f.path] = val == null ? '' : Math.round((val as number) * 1000) / 10
     } else if (isBoolSelect(f)) {
       optModel[f.path] = val ? 'true' : 'false'
+    } else if (f.nullable && val == null) {
+      optModel[f.path] = ''
     } else {
       optModel[f.path] = val
     }
   }))
+  if (!optModel.backend) optModel.backend = BackendType.CANVAS
+  if (isSvgBackend.value) {
+    SVG_FONT_PATHS.forEach(path => {
+      optModel[path] = SVG_FONT_FAMILY
+    })
+  }
   // 记录本次打开时各批注字段的展示值：未修改不写回；清空则写入空串/0 清除配置
   Object.keys(annotationDisplayed).forEach(key => delete annotationDisplayed[key])
   const annotationFallbacks: Record<string, string | number> = {
@@ -656,7 +712,12 @@ const open = () => {
 }
 
 const applyOptions = () => {
-  const payload: Record<string, any> = {}
+  const command = getCommand()
+  if (!command) return
+  // 以当前完整 options 为底：executeUpdateOptions 内部会为未传字段填默认值，
+  // 若只提交弹窗字段，其余配置（ruleContext/footnote 等）会被重置为默认值
+  const current = command.getOptions()
+  const payload: Record<string, any> = JSON.parse(JSON.stringify(current || {}))
   optionGroups.forEach(g => g.fields.forEach(f => {
     let v = optModel[f.path]
     if (f.type === 'placeholderKeys') {
@@ -674,8 +735,8 @@ const applyOptions = () => {
           linkedTargets:
             !!r.single && !!r.linked && Array.isArray(r.linkedTargets)
               ? r.linkedTargets.filter(target =>
-                  (r.singleTargets ?? []).includes(target)
-                )
+                (r.singleTargets ?? []).includes(target)
+              )
               : []
         }))
         .filter(r => r.placeholders.length > 0)
@@ -688,6 +749,9 @@ const applyOptions = () => {
       ) {
         // 清空输入框 = 清除配置，跳过 min 钳制（0 表示回退编辑器默认字号）
         v = 0
+      } else if (f.nullable && (v === '' || v === undefined || v === null)) {
+        // 可空数字：空输入写入 null（如 pageNumber.maxPageNo 不限制）
+        v = null
       } else {
         v = Number(v)
         if (Number.isNaN(v)) return
@@ -743,8 +807,46 @@ const applyOptions = () => {
     if (v === undefined || v === '') return
     setOptByPath(payload, f.path, v)
   }))
+  // SVG 模式下（含本次切换到 SVG）所有选项字体固定为宋体
+  const switchingToSvg = payload.backend === BackendType.SVG
+  if (isSvgBackend.value || switchingToSvg) {
+    SVG_FONT_PATHS.forEach(path => setOptByPath(payload, path, SVG_FONT_FAMILY))
+  }
+  // 专用命令字段：updateOptions 只写值不重建渲染状态，必须在 updateOptions 之前调用
+  const isChanged = (path: string) =>
+    JSON.stringify(getOptByPath(payload, path)) !==
+    JSON.stringify(getOptByPath(current, path))
+  const specialActions: Array<() => void> = []
+  if (isChanged('pageMode')) {
+    specialActions.push(() => command.executePageMode(payload.pageMode))
+  }
+  if (isChanged('pageLayout')) {
+    specialActions.push(() => command.executePageLayout(payload.pageLayout))
+  }
+  if (isChanged('paperDirection')) {
+    specialActions.push(() =>
+      command.executePaperDirection(payload.paperDirection)
+    )
+  }
+  if (isChanged('backend')) {
+    if (payload.backend === BackendType.SVG) {
+      if (!window.confirm('开启svg模式将修改当前文档全部字体使用宋体 是否切换')) {
+        optApplyMsg.value = '已取消切换'
+        return
+      }
+      specialActions.push(() => command.executeSetBackend(payload.backend))
+      specialActions.push(() => command.executeSetAllFont(SVG_FONT_FAMILY))
+    } else {
+      specialActions.push(() => command.executeSetBackend(payload.backend))
+    }
+  }
+  if (isChanged('column')) {
+    specialActions.push(() => command.executeSetColumns(payload.column))
+  }
   try {
-    getCommand()?.executeUpdateOptions(payload as any)
+    specialActions.forEach(action => action())
+    command.executeUpdateOptions(payload as any)
+    syncSvgBackend()
     optApplyMsg.value = '已应用到当前页面'
   } catch (e) {
     optApplyMsg.value = '应用失败：' + (e as Error).message
@@ -769,7 +871,12 @@ defineExpose({ open, loadOptionsModel })
             <div v-for="f in optionGroups[selectedGroup].fields" :key="f.path" class="cc-opt-field">
               <label class="cc-opt-field__label">{{ f.label }}</label>
               <div class="cc-opt-field__ctl">
-                <template v-if="f.type === 'padding'">
+                <template v-if="isSvgBackend && SVG_FONT_PATHS.includes(f.path)">
+                  <select :value="SVG_FONT_FAMILY" disabled class="cc-opt-input">
+                    <option :value="SVG_FONT_FAMILY">宋体（SVG 模式）</option>
+                  </select>
+                </template>
+                <template v-else-if="f.type === 'padding'">
                   <input type="number" v-model.number="optModel[f.path][0]" class="cc-opt-num" />
                   <input type="number" v-model.number="optModel[f.path][1]" class="cc-opt-num" />
                   <input type="number" v-model.number="optModel[f.path][2]" class="cc-opt-num" />
@@ -784,8 +891,8 @@ defineExpose({ open, loadOptionsModel })
                 <template v-else-if="f.type === 'color'">
                   <input type="color" v-model="optModel[f.path]" class="cc-opt-color" />
                   <span class="cc-opt-color-val">{{ optModel[f.path] }}</span>
-                  <button v-if="f.path.startsWith('annotation.')" type="button"
-                    class="cc-opt-clear" @click="optModel[f.path] = ''">清除</button>
+                  <button v-if="f.path.startsWith('annotation.')" type="button" class="cc-opt-clear"
+                    @click="optModel[f.path] = ''">清除</button>
                 </template>
                 <template v-else-if="f.type === 'number'">
                   <input type="number" v-model.number="optModel[f.path]" :min="f.min" :max="f.max" :step="f.step"
@@ -818,16 +925,20 @@ defineExpose({ open, loadOptionsModel })
                       </div>
                       <div class="cc-style-sync__checks">
                         <div class="cc-style-sync__check-row">
-                          <label class="cc-style-sync__check"><input type="checkbox" v-model="row.single" /> 单一样式</label>
+                          <label class="cc-style-sync__check"><input type="checkbox" v-model="row.single" />
+                            单一样式</label>
                           <span>样式项：</span>
                           <label v-for="target in STYLE_SYNC_TARGETS" :key="target.value" class="cc-style-sync__check">
-                            <input type="checkbox" v-model="row.singleTargets" :value="target.value" :disabled="!row.single" /> {{ target.label }}
+                            <input type="checkbox" v-model="row.singleTargets" :value="target.value"
+                              :disabled="!row.single" /> {{ target.label }}
                           </label>
                         </div>
                         <div class="cc-style-sync__check-row">
-                          <label class="cc-style-sync__check"><input type="checkbox" v-model="row.linked" :disabled="!row.single" /> 联动样式</label>
+                          <label class="cc-style-sync__check"><input type="checkbox" v-model="row.linked"
+                              :disabled="!row.single" /> 联动样式</label>
                           <span>样式项：</span>
-                          <label v-for="target in STYLE_SYNC_TARGETS" :key="`linked-${target.value}`" class="cc-style-sync__check">
+                          <label v-for="target in STYLE_SYNC_TARGETS" :key="`linked-${target.value}`"
+                            class="cc-style-sync__check">
                             <input type="checkbox" v-model="row.linkedTargets" :value="target.value"
                               :disabled="!row.linked || !row.singleTargets.includes(target.value)" /> {{ target.label }}
                           </label>
@@ -846,7 +957,8 @@ defineExpose({ open, loadOptionsModel })
                       <div class="cc-ph-group__head">
                         <input v-model="group.category" class="cc-opt-input" placeholder="分类名称" />
                         <button type="button" :disabled="gi === 0" @click="movePlaceholderGroup(gi, -1)">↑</button>
-                        <button type="button" :disabled="gi === getPlaceholderGroups().length - 1" @click="movePlaceholderGroup(gi, 1)">↓</button>
+                        <button type="button" :disabled="gi === getPlaceholderGroups().length - 1"
+                          @click="movePlaceholderGroup(gi, 1)">↓</button>
                         <button type="button" @click="removePlaceholderGroup(gi)">删除分类</button>
                       </div>
                       <div class="cc-ph-items">
@@ -854,7 +966,8 @@ defineExpose({ open, loadOptionsModel })
                           <input v-model="item.value" class="cc-opt-input" placeholder="_KEY_" />
                           <input v-model="item.description" class="cc-opt-input" placeholder="用途" />
                           <button type="button" :disabled="ii === 0" @click="movePlaceholderItem(gi, ii, -1)">↑</button>
-                          <button type="button" :disabled="ii === group.items.length - 1" @click="movePlaceholderItem(gi, ii, 1)">↓</button>
+                          <button type="button" :disabled="ii === group.items.length - 1"
+                            @click="movePlaceholderItem(gi, ii, 1)">↓</button>
                           <button type="button" @click="removePlaceholderItem(gi, ii)">删除</button>
                         </div>
                         <button type="button" class="cc-ph-add" @click="addPlaceholderItem(gi)">+ 新增占位符</button>

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { mergeOption } from '@/editor/utils/option'
-import { EditorMode, PageMode } from '@/editor/dataset/enum/Editor'
+import {
+  BackendType,
+  EditorMode,
+  PageMode
+} from '@/editor/dataset/enum/Editor'
 
 describe('utils/option mergeOption', () => {
   it('无参时返回完整默认值', () => {
@@ -39,6 +43,19 @@ describe('utils/option mergeOption', () => {
   it('顶层传入的字段优先级最高', () => {
     const option = mergeOption({ width: 500 } as any)
     expect(option.width).toBe(500)
+  })
+
+  it('backend 空值回退 Canvas，显式 SVG 保留', () => {
+    expect(mergeOption().backend).toBe(BackendType.CANVAS)
+    expect(mergeOption({ backend: '' as any }).backend).toBe(
+      BackendType.CANVAS
+    )
+    expect(mergeOption({ backend: undefined }).backend).toBe(
+      BackendType.CANVAS
+    )
+    expect(mergeOption({ backend: BackendType.SVG }).backend).toBe(
+      BackendType.SVG
+    )
   })
 
   it('paragraphDrag 默认关闭且可覆盖配置', () => {
