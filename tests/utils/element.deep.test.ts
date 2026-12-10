@@ -64,7 +64,7 @@ describe('element 深层补测', () => {
       expect(dom.style.textDecoration).toContain('line-through')
       expect(dom.getAttribute('data-type')).toBe(ElementType.TEXT)
       expect(dom.style.lineHeight).toBe('1.5')
-      expect(dom.innerText).toContain('a')
+      expect(dom.textContent).toContain('a')
       // 无 textDecoration.style → 默认 solid
       const dom2 = convertElementToDom(
         { value: 'x', underline: true } as IElement,

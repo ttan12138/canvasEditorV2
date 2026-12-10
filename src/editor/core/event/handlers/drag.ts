@@ -1,12 +1,12 @@
 import { ImageDisplay } from '../../../dataset/enum/Common'
 import { EditorMode } from '../../../dataset/enum/Editor'
 import { ElementType } from '../../../dataset/enum/Element'
-import { findParent } from '../../../utils'
 import { CanvasEvent } from '../CanvasEvent'
 import {
   findEditableDragTargetIndex,
   isDragTargetEditable
 } from './dragEditability'
+import { getPagePointer } from '../pagePointer'
 
 function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
@@ -21,33 +21,62 @@ function dragover(evt: DragEvent | MouseEvent, host: CanvasEvent) {
   // 决定，且必须先阻止默认行为浏览器才会触发 drop，否则编辑器无响应。
   evt.preventDefault()
   // 非编辑器区禁止拖放
-  const pageContainer = draw.getPageContainer()
-  const editorRegion = findParent(
-    evt.target as Element,
-    (node: Element) => node === pageContainer,
-    true
-  )
-  if (!editorRegion) return
-  const target = evt.target as HTMLDivElement
-  const pageIndex = target.dataset.index
-  // 设置pageNo
-  if (pageIndex) {
-    draw.setPageNo(Number(pageIndex))
-  }
+  const pointer = getPagePointer(evt, draw.getPageContainer())
+  if (!pointer) return
+  draw.setPageNo(pointer.pageNo)
   const position = draw.getPosition()
-  const positionContext = position.adjustPositionContext({
-    x: evt.offsetX,
-    y: evt.offsetY
-  })
-  if (!positionContext) return
-  const { isTable, tdValueIndex, index } = positionContext
-  // 设置选区及光标位置
   const positionList = position.getPositionList()
-  const curIndex = isTable ? tdValueIndex! : index
-  if (~index) {
-    const rangeManager = draw.getRange()
+  const rangeManager = draw.getRange()
+  if (host.paragraphDrag) {
+    const dropIndex = draw
+      .getParagraphDragParticle()
+      .getDropIndex(pointer.y, pointer.pageNo)
+    if (dropIndex === null) return
+    const curIndex = Math.min(dropIndex, positionList.length - 1)
+    position.setPositionContext({
+      isTable: false,
+      index: curIndex
+    })
     rangeManager.setRange(curIndex, curIndex)
     position.setCursorPosition(positionList[curIndex])
+  } else {
+    const positionContext = position.adjustPositionContext({
+      x: pointer.x,
+      y: pointer.y
+    })
+    if (!positionContext) return
+    const cacheContext = host.cachePositionContext
+    if (
+      !!cacheContext?.isTextBox !== !!positionContext.isTextBox ||
+      (positionContext.isTextBox &&
+        cacheContext?.index !== positionContext.index) ||
+      !!cacheContext?.isFootnote !== !!positionContext.isFootnote ||
+      (positionContext.isFootnote &&
+        cacheContext?.footnoteId !== positionContext.footnoteId)
+    ) {
+      return
+    }
+    const {
+      isTable,
+      isFootnote,
+      footnoteValueIndex,
+      isTextBox,
+      textBoxValueIndex,
+      tdValueIndex,
+      index
+    } = positionContext
+    const curIndex = isTextBox
+      ? textBoxValueIndex!
+      : isFootnote
+        ? footnoteValueIndex!
+        : isTable
+          ? tdValueIndex!
+          : index
+    if (~index) {
+      const currentPositionList = position.getPositionList()
+      rangeManager.setRange(curIndex, curIndex)
+      position.setCursorPosition(currentPositionList[curIndex])
+    }
   }
   // 表单模式只接受可编辑单元格作为拖放目标。光标落在单元格前导空元素
   // 或后缀时，就近收敛到可编辑控件内容，避免误判为不可编辑单元格。

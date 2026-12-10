@@ -27,8 +27,14 @@ function collectLinkTargetIds(elementList: IElement[]): Set<string> {
   return targets
 }
 import { RowFlex } from '../../dataset/enum/Row'
+import { TextDirection } from '../../dataset/enum/TextDirection'
+import {
+  getBidiRunDirection,
+  getVisualRangeRects
+} from '../bidi/resolver/BidiGeometry'
 import {
   IAppendElementListOption,
+  IComputeRange,
   IComputeRowListPayload,
   IDrawFloatPayload,
   IDrawOption,
@@ -48,8 +54,9 @@ import {
 import { ISetControlValueOption } from '../../interface/Control'
 import {
   IElement,
-  IElementMetrics,
   IElementFillRect,
+  IElementMetrics,
+  IElementPosition,
   IElementStyle,
   ISpliceElementListOption,
   IInsertElementListOption
@@ -59,11 +66,37 @@ import { IRow, IRowComputeState, IRowElement } from '../../interface/Row'
 import { IColumnLayout, IColumnOption } from '../../interface/Column'
 import { ColumnManager } from './column/ColumnManager'
 import { IncrementalRowComputer } from './IncrementalRowComputer'
-import { deepClone, findScrollContainer, nextTick } from '../../utils'
+import { ScaledRowComputer } from './ScaledRowComputer'
+import { LayoutEngine } from '../layout/LayoutEngine'
+import { PageLayoutManager } from '../layout/PageLayout'
+import { TextMeasurer } from '../layout/TextMeasurer'
+import { createBackend } from '../render/BackendFactory'
+import type { IRenderBackend, RenderPage } from '../render/RenderBackend'
+import { DisplayList } from '../render/model/DisplayList'
+import { IRenderContext } from '../render/model/RenderContext'
+import {
+  buildLayerKey,
+  buildPageKey,
+  buildRepeatHeaderKey,
+  buildRowKey,
+  buildTableFragmentKey,
+  buildZoneKey
+} from '../render/svg/scene/SceneKey'
+import {
+  convertStringToBase64,
+  deepClone,
+  findScrollContainer,
+  nextTick
+} from '../../utils'
 import { Cursor } from '../cursor/Cursor'
 import { CanvasEvent } from '../event/CanvasEvent'
 import { GlobalEvent } from '../event/GlobalEvent'
 import { HistoryManager } from '../history/HistoryManager'
+import {
+  ElementListSnapshot,
+  HistoryDirection,
+  restoreHistoryElementList
+} from '../history/ElementListSnapshot'
 import { Listener } from '../listener/Listener'
 import { Position } from '../position/Position'
 import { RangeManager } from '../range/RangeManager'
@@ -98,9 +131,11 @@ import { PageBreakParticle } from './particle/PageBreakParticle'
 import { Watermark } from './frame/Watermark'
 import { WatermarkLayer } from '../../dataset/enum/Watermark'
 import {
+  BackendType,
   EditorComponent,
   EditorMode,
   EditorZone,
+  PageLayout,
   PageMode,
   PaperDirection,
   WordBreak
@@ -111,8 +146,6 @@ import { ConditionManager } from '../condition/ConditionManager'
 import { CONDITION_STYLE_KEYS } from '../../interface/Condition'
 import { Validate } from '../validate/Validate'
 import {
-  deleteSurroundElementList,
-  getIsBlockElement,
   getSlimCloneElementList,
   pickSurroundElementList,
   zipElementList
@@ -125,7 +158,10 @@ import {
   ControlIndentation
 } from '../../dataset/enum/Control'
 import {
+  deleteSurroundElementList,
   formatElementList,
+  getIsBlockElement,
+  getIsEmbedTable,
   refreshPlaceholderElements
 } from '../../utils/element'
 import {
@@ -136,7 +172,7 @@ import {
   truncateCaptionLines,
   wrapCaptionLines
 } from '../../utils/caption'
-import { shrinkColgroupToWidth } from '../../utils/table'
+import { shrinkColgroupToWidth, getTableTopOffset } from '../../utils/table'
 import { WorkerManager } from '../worker/WorkerManager'
 import { Previewer } from './particle/previewer/Previewer'
 import { DateParticle } from './particle/date/DateParticle'
@@ -171,16 +207,28 @@ import { ITd } from '../../interface/table/Td'
 import { Actuator } from '../actuator/Actuator'
 import { TableOperate } from './particle/table/TableOperate'
 import { Area } from './interactive/Area'
+import { AreaTool } from './interactive/AreaTool'
 import { Badge } from './frame/Badge'
 import { Graffiti } from './graffiti/Graffiti'
 import { Magnifier } from './interactive/Magnifier'
 import { Accessibility } from '../accessibility/Accessibility'
+import { ParagraphDragParticle } from './particle/ParagraphDragParticle'
+import { Footnote } from './interactive/Footnote'
+import { TextBox } from './interactive/TextBox'
+import { TextBoxTool } from './interactive/TextBoxTool'
+
+type DrawRowPayload = IDrawRowPayload & {
+  keyContext?: {
+    containerKey?: string
+    tablePath?: string[]
+  }
+  isInTable?: boolean
+}
 
 export class Draw {
   private container: HTMLDivElement
   private pageContainer: HTMLDivElement
-  private pageList: HTMLCanvasElement[]
-  private ctxList: CanvasRenderingContext2D[]
+  private backend: IRenderBackend
   private pageNo: number
   private renderCount: number
   private pagePixelRatio: number | null
@@ -206,13 +254,18 @@ export class Draw {
   private spellcheck: Spellcheck
   private group: Group
   private area: Area
+  private areaTool: AreaTool
   private underline: Underline
   private strikeout: Strikeout
   private highlight: Highlight
   private historyManager: HistoryManager
+  private mainHistorySnapshot: ElementListSnapshot
+  // 当前状态相对上一历史状态的正向脏区间，撤销时据此构造反向区间
+  private activeHistoryRange: IComputeRange | undefined
   private previewer: Previewer
   private imageParticle: ImageParticle
   private laTexParticle: LaTexParticle
+  private textMeasurer: TextMeasurer
   private textParticle: TextParticle
   private tableParticle: TableParticle
   private tablePaging: TablePaging
@@ -250,6 +303,10 @@ export class Draw {
   private imageObserver: ImageObserver
   private graffiti: Graffiti
   private accessibility: Accessibility
+  private paragraphDragParticle: ParagraphDragParticle
+  private footnote: Footnote
+  private textBox: TextBox
+  private textBoxTool: TextBoxTool
 
   private LETTER_REG: RegExp
   private WORD_LIKE_REG: RegExp
@@ -257,15 +314,18 @@ export class Draw {
   // 跨页表格拆分前的原始行列表：增量计算以其为基准（片段行不参与复用定位）
   private rawRowList: IRow[]
   private incrementalRowComputer: IncrementalRowComputer
+  private scaledRowComputer: ScaledRowComputer
+  private layoutEngine: LayoutEngine
   // maxPageNo 截断发生过（elementList 被裁剪导致行/元素失配），禁用增量
   private isElementListTruncated: boolean
   private pageRowList: IRow[][]
   private pageDirectionList: PaperDirection[]
+  private pageLayout: PageLayoutManager
   private painterStyle: IElementStyle | null
   private painterOptions: IPainterOption | null
   private visiblePageNoList: number[]
   private intersectionPageNo: number
-  private lazyRenderIntersectionObserver: IntersectionObserver | null
+  private deferredPageResizeSet: Set<number>
   private printModeData: Required<Omit<IEditorData, 'graffiti'>> | null
   private controlMinWidthPlaceholderElementListSet: WeakSet<IElement[]>
   private columnManager: ColumnManager
@@ -280,8 +340,6 @@ export class Draw {
     override: Override
   ) {
     this.container = this._wrapContainer(rootContainer)
-    this.pageList = []
-    this.ctxList = []
     this.pageNo = 0
     this.renderCount = 0
     this.pagePixelRatio = null
@@ -295,10 +353,13 @@ export class Draw {
 
     this._formatContainer()
     this.pageContainer = this._createPageContainer()
+    this.backend = createBackend(options.backend, this.pageContainer)
+    this.pageLayout = new PageLayoutManager(this)
     this._createPage(0)
 
     this.i18n = new I18n(options.locale)
     this.historyManager = new HistoryManager(this)
+    this.mainHistorySnapshot = new ElementListSnapshot()
     this.position = new Position(this)
     this.zone = new Zone(this)
     this.range = new RangeManager(this)
@@ -310,18 +371,21 @@ export class Draw {
     this.spellcheck = new Spellcheck(this)
     this.group = new Group(this)
     this.area = new Area(this)
+    this.areaTool = new AreaTool(this)
     this.underline = new Underline(this)
     this.strikeout = new Strikeout(this)
     this.highlight = new Highlight(this)
     this.previewer = new Previewer(this)
     this.imageParticle = new ImageParticle(this)
     this.laTexParticle = new LaTexParticle(this)
+    this.textMeasurer = new TextMeasurer()
     this.textParticle = new TextParticle(this)
     this.tableParticle = new TableParticle(this)
     this.tablePaging = new TablePaging(this)
     this.rawRowList = []
     this.isElementListTruncated = false
     this.incrementalRowComputer = new IncrementalRowComputer(this)
+    this.scaledRowComputer = new ScaledRowComputer(this)
     this.tableTool = new TableTool(this)
     this.tableOperate = new TableOperate(this)
     this.pageNumber = new PageNumber(this)
@@ -353,6 +417,7 @@ export class Draw {
     this.graffiti = new Graffiti(this, data.graffiti)
     this.columnManager = new ColumnManager(this)
     this.ruler = new Ruler(this)
+    this.layoutEngine = new LayoutEngine(this)
 
     this.scrollObserver = new ScrollObserver(this)
     this.selectionObserver = new SelectionObserver(this)
@@ -368,6 +433,10 @@ export class Draw {
     this.workerManager = new WorkerManager(this)
     new Actuator(this)
     this.accessibility = new Accessibility(this)
+    this.paragraphDragParticle = new ParagraphDragParticle(this)
+    this.footnote = new Footnote(this)
+    this.textBox = new TextBox(this)
+    this.textBoxTool = new TextBoxTool(this)
 
     const { letterClass } = options
     this.LETTER_REG = new RegExp(`[${letterClass.join('')}]`)
@@ -380,7 +449,7 @@ export class Draw {
     this.painterOptions = null
     this.visiblePageNoList = []
     this.intersectionPageNo = 0
-    this.lazyRenderIntersectionObserver = null
+    this.deferredPageResizeSet = new Set()
     this.printModeData = null
     this.controlMinWidthPlaceholderElementListSet = new WeakSet()
 
@@ -429,6 +498,10 @@ export class Draw {
 
   public getLetterReg(): RegExp {
     return this.LETTER_REG
+  }
+
+  public isWordLike(word: string): boolean {
+    return this.WORD_LIKE_REG.test(word)
   }
 
   public getMode(): EditorMode {
@@ -620,17 +693,33 @@ export class Draw {
   }
 
   public getCanvasWidth(pageNo = -1): number {
-    const page = this.getPage(pageNo)
-    return page.width
+    const pageNoIndex = ~pageNo ? pageNo : this.pageNo
+    const canvasPage = this.backend.canvas?.getPage(pageNoIndex)
+    if (canvasPage && !this.deferredPageResizeSet.has(pageNoIndex)) {
+      return canvasPage.width
+    }
+    const page = this.backend.getPage(pageNoIndex)
+    return Math.floor(
+      Number.parseFloat(page.style.width) * this.getPagePixelRatio()
+    )
   }
 
   public getCanvasHeight(pageNo = -1): number {
-    const page = this.getPage(pageNo)
-    return page.height
+    const pageNoIndex = ~pageNo ? pageNo : this.pageNo
+    const canvasPage = this.backend.canvas?.getPage(pageNoIndex)
+    if (canvasPage && !this.deferredPageResizeSet.has(pageNoIndex)) {
+      return canvasPage.height
+    }
+    const page = this.backend.getPage(pageNoIndex)
+    return Math.floor(
+      Number.parseFloat(page.style.height) * this.getPagePixelRatio()
+    )
   }
 
   public getInnerWidth(direction = this.options.paperDirection): number {
-    const width = this.getWidth(direction)
+    // Canvas 像素尺寸需要取整，断行版心必须保留连续宽度。
+    // 否则缩放复用与完整重排在恰好贴齐行尾时可能得到不同行数。
+    const width = this.getOriginalWidth(direction) * this.options.scale
     const margins = this.getMargins(direction)
     return width - margins[1] - margins[3]
   }
@@ -652,6 +741,15 @@ export class Draw {
 
   public getContextInnerWidth(): number {
     const positionContext = this.position.getPositionContext()
+    if (positionContext.isTextBox) {
+      const layout = this.textBox.getLayoutByContext(
+        this.getOriginalElementList(),
+        positionContext
+      )
+      if (layout) {
+        return layout.innerWidth / this.options.scale
+      }
+    }
     if (positionContext.isTable) {
       const elementList = this.getOriginalElementList()
       const td = this.position.getTableTdByContext(elementList, positionContext)
@@ -695,12 +793,22 @@ export class Draw {
       width,
       height: this.getHeight(direction),
       margins,
-      innerWidth: width - margins[1] - margins[3]
+      innerWidth: this.getInnerWidth(direction)
     }
   }
 
-  // 获取页面容器中的偏移
+  // 多页视图读取预计算偏移；单页保持原有的按需计算，避免全页遍历
   public getPageOffset(pageNo: number, isOriginal = false) {
+    const offset = this.pageLayout.getOffset(pageNo)
+    if (offset) {
+      if (isOriginal && this.options.scale !== 1) {
+        return {
+          x: offset.x / this.options.scale,
+          y: offset.y / this.options.scale
+        }
+      }
+      return offset
+    }
     const getWidth = (direction: PaperDirection) =>
       isOriginal ? this.getOriginalWidth(direction) : this.getWidth(direction)
     const getHeight = (direction: PaperDirection) =>
@@ -717,6 +825,10 @@ export class Draw {
       x: (this._getPageMaxWidth(isOriginal) - width) / 2,
       y
     }
+  }
+
+  public isMultiPageLayout(): boolean {
+    return this.pageLayout.isMultiPage()
   }
 
   private _getPageMaxWidth(isOriginal = false) {
@@ -813,16 +925,16 @@ export class Draw {
     return this.renderCount
   }
 
-  public getPage(pageNo = -1): HTMLCanvasElement {
-    return this.pageList[~pageNo ? pageNo : this.pageNo]
+  public getPage(pageNo = -1): RenderPage {
+    return this.backend.getPage(~pageNo ? pageNo : this.pageNo)
   }
 
-  public getPageList(): HTMLCanvasElement[] {
-    return this.pageList
+  public getPageList(): RenderPage[] {
+    return this.backend.getPageList()
   }
 
   public getPageCount(): number {
-    return this.pageList.length
+    return this.backend.getPageList().length
   }
 
   public getTableRowList(sourceElementList: IElement[]): IRow[] {
@@ -846,6 +958,12 @@ export class Draw {
 
   public getRowList(): IRow[] {
     const positionContext = this.position.getPositionContext()
+    if (positionContext.isTextBox) {
+      return this.textBox.getRowListByContext(positionContext)
+    }
+    if (positionContext.isFootnote) {
+      return this.footnote.getVisibleRowListByContext(positionContext)
+    }
     return positionContext.isTable
       ? this.getTableRowList(this.getOriginalElementList())
       : this.getOriginalRowList()
@@ -853,10 +971,6 @@ export class Draw {
 
   public getPageRowList(): IRow[][] {
     return this.pageRowList
-  }
-
-  public getCtx(): CanvasRenderingContext2D {
-    return this.ctxList[this.pageNo]
   }
 
   public getOptions(): DeepRequired<IEditorOption> {
@@ -877,6 +991,22 @@ export class Draw {
 
   public getArea(): Area {
     return this.area
+  }
+
+  public getFootnote(): Footnote {
+    return this.footnote
+  }
+
+  public getTextBox(): TextBox {
+    return this.textBox
+  }
+
+  public getTextBoxTool(): TextBoxTool {
+    return this.textBoxTool
+  }
+
+  public getAreaTool(): AreaTool {
+    return this.areaTool
   }
 
   public getBadge(): Badge {
@@ -909,6 +1039,10 @@ export class Draw {
 
   public getLineBreakParticle(): LineBreakParticle {
     return this.lineBreakParticle
+  }
+
+  public getTextMeasurer(): TextMeasurer {
+    return this.textMeasurer
   }
 
   public getTextParticle(): TextParticle {
@@ -946,6 +1080,12 @@ export class Draw {
   public getElementList(): IElement[] {
     const positionContext = this.position.getPositionContext()
     const elementList = this.getOriginalElementList()
+    if (positionContext.isTextBox) {
+      return this.textBox.getValueListByContext(elementList, positionContext)
+    }
+    if (positionContext.isFootnote) {
+      return this.footnote.getValueListByContext(elementList, positionContext)
+    }
     return positionContext.isTable
       ? this.getTableElementList(elementList)
       : elementList
@@ -953,13 +1093,33 @@ export class Draw {
 
   public getMainElementList(): IElement[] {
     const positionContext = this.position.getPositionContext()
+    if (positionContext.isTextBox) {
+      return this.textBox.getValueListByContext(
+        this.elementList,
+        positionContext
+      )
+    }
+    if (positionContext.isFootnote) {
+      return this.footnote.getValueListByContext(
+        this.elementList,
+        positionContext
+      )
+    }
     return positionContext.isTable
       ? this.getTableElementList(this.elementList)
       : this.elementList
   }
 
+  public isMainElementList(elementList: IElement[]): boolean {
+    return elementList === this.elementList
+  }
+
   public getRawRowList(): IRow[] {
     return this.rawRowList
+  }
+
+  public getMainRowList(): IRow[] {
+    return this.rowList
   }
 
   public getIncrementalRowComputer(): IncrementalRowComputer {
@@ -971,7 +1131,7 @@ export class Draw {
   }
 
   public getIsControlMinWidthPlaceholder(): boolean {
-    return this.controlMinWidthPlaceholderElementListSet.has(this.elementList)
+    return this.layoutEngine.getIsControlMinWidthPlaceholder(this.elementList)
   }
 
   public getOriginalElementList() {
@@ -1304,6 +1464,10 @@ export class Draw {
     return this.tableParticle
   }
 
+  public getTablePaging(): TablePaging {
+    return this.tablePaging
+  }
+
   public getBlockParticle(): BlockParticle {
     return this.blockParticle
   }
@@ -1334,6 +1498,10 @@ export class Draw {
 
   public getListParticle(): ListParticle {
     return this.listParticle
+  }
+
+  public getParagraphDragParticle(): ParagraphDragParticle {
+    return this.paragraphDragParticle
   }
 
   public getCheckboxParticle(): CheckboxParticle {
@@ -1429,6 +1597,17 @@ export class Draw {
   }
 
   public async getDataURL(payload: IGetImageOption = {}): Promise<string[]> {
+    if (!this.backend.canvas) {
+      const { mode = this.mode, snapDomFunction } = payload
+      const pageList = await this.getSvgPageList(mode)
+      if (snapDomFunction) {
+        await this.blockParticle.drawIframeToSvgPage(pageList, snapDomFunction)
+      }
+      return pageList.map(page => {
+        const source = new XMLSerializer().serializeToString(page)
+        return `data:image/svg+xml;base64,${convertStringToBase64(source)}`
+      })
+    }
     const { pixelRatio, mode, snapDomFunction, mimeType, quality } = payload
     // 放大像素比
     if (pixelRatio) {
@@ -1447,11 +1626,12 @@ export class Draw {
       isSubmitHistory: false
     })
     await this.imageObserver.allSettled()
+    const pageList = this.backend.canvas!.getPageList()
     // 叠加iframe图片
     if (snapDomFunction) {
-      await this.blockParticle.drawIframeToPage(this.pageList, snapDomFunction)
+      await this.blockParticle.drawIframeToPage(pageList, snapDomFunction)
     }
-    const dataUrlList = this.pageList.map(c => {
+    const dataUrlList = pageList.map(c => {
       const mime = mimeType || 'image/png'
       if (mime === 'image/jpeg') {
         // JPEG 不支持透明通道，先铺白底再绘制，避免透明区域变黑
@@ -1476,6 +1656,34 @@ export class Draw {
     return dataUrlList
   }
 
+  public async getSvgPageList(mode: EditorMode): Promise<SVGSVGElement[]> {
+    if (this.backend.canvas) {
+      throw new Error('SVG page list requires the SVG backend')
+    }
+    const currentMode = this.mode
+    const isSwitchMode = currentMode !== mode
+    try {
+      if (isSwitchMode) {
+        this.setMode(mode)
+      }
+      this.render({
+        isLazy: false,
+        isCompute: false,
+        isSetCursor: false,
+        isSubmitHistory: false
+      })
+      await this.imageObserver.allSettled()
+      this.backend.flush?.()
+      return this.backend
+        .getPageList()
+        .map(page => page.cloneNode(true) as SVGSVGElement)
+    } finally {
+      if (isSwitchMode) {
+        this.setMode(currentMode)
+      }
+    }
+  }
+
   public getPainterStyle(): IElementStyle | null {
     return this.painterStyle && Object.keys(this.painterStyle).length
       ? this.painterStyle
@@ -1493,12 +1701,12 @@ export class Draw {
     this.painterStyle = payload
     this.painterOptions = options || null
     if (this.getPainterStyle()) {
-      this.pageList.forEach(c => (c.style.cursor = 'copy'))
+      this.getPageList().forEach(c => (c.style.cursor = 'copy'))
     }
   }
 
   public setMouseCursor(cursor: string) {
-    this.pageList.forEach(page => (page.style.cursor = cursor))
+    this.getPageList().forEach(page => (page.style.cursor = cursor))
   }
 
   public setDefaultRange() {
@@ -1514,6 +1722,24 @@ export class Draw {
     return this.options.pageMode === PageMode.PAGING
   }
 
+  public setBackend(payload: BackendType): void {
+    if (this.options.backend === payload) return
+    this.backend.destroy()
+    this.backend.getPageList().forEach(page => page.remove())
+    this.options.backend = payload
+    this.backend = createBackend(payload, this.pageContainer)
+    for (let i = 0; i < this.pageRowList.length; i++) {
+      this._createPage(i)
+    }
+    this._updatePageSizes()
+    this.render({
+      isLazy: false,
+      isCompute: false,
+      isSetCursor: false,
+      isSubmitHistory: false
+    })
+  }
+
   public setPageMode(payload: PageMode) {
     if (!payload || this.options.pageMode === payload) return
     this.options.pageMode = payload
@@ -1521,11 +1747,7 @@ export class Draw {
     if (payload === PageMode.PAGING) {
       const height = this.getHeight()
       const dpr = this.getPagePixelRatio()
-      const canvas = this.pageList[0]
-      canvas.style.height = `${height}px`
-      canvas.height = height * dpr
-      // canvas尺寸发生变化，上下文被重置
-      this._initPageContext(this.ctxList[0])
+      this.backend.resize(0, this.getWidth(), height, dpr)
     } else {
       // 连页模式：移除懒加载监听&清空页眉页脚计算数据
       this._disconnectLazyRender()
@@ -1553,6 +1775,29 @@ export class Draw {
       }
       if (this.eventBus.isSubscribe('pageModeChange')) {
         this.eventBus.emit('pageModeChange', payload)
+      }
+    })
+  }
+
+  public setPageLayout(payload: PageLayout) {
+    if (this.options.pageLayout === payload) return
+    this.options.pageLayout = payload
+    const { startIndex } = this.range.getRange()
+    const isCollapsed = this.range.getIsCollapsed()
+    this.render({
+      isSetCursor: true,
+      curIndex: startIndex,
+      isSubmitHistory: false
+    })
+    if (!isCollapsed) {
+      this.cursor.drawCursor({ isShow: false })
+    }
+    setTimeout(() => {
+      if (this.listener.pageLayoutChange) {
+        this.listener.pageLayoutChange(payload)
+      }
+      if (this.eventBus.isSubscribe('pageLayoutChange')) {
+        this.eventBus.emit('pageLayoutChange', payload)
       }
     })
   }
@@ -1586,17 +1831,19 @@ export class Draw {
       anchorOffset = anchor - viewTop
     }
 
+    const scaleFrom = this.options.scale
     this.options.scale = payload
     // 始终校正页面尺寸与重绘：即使比例未变（如外部注入 options 后调 setScale），
     // 也可能存在排版与画布位图尺寸不一致，需 _updatePageSizes 校正
-    this._updatePageSizes()
+    this._updatePageSizes(true)
     const cursorPosition = this.position.getCursorPosition()
     this.render({
       isLazy: false,
       isSubmitHistory: false,
       isSetCursor: !!cursorPosition,
-      curIndex: cursorPosition?.index
-    })
+      curIndex: cursorPosition?.index,
+      scaleFrom
+    } as IDrawOption & { scaleFrom?: number })
 
     // 缩放后（比例变化时）以锚点为中心还原视图位置：
     // 内容整体按 scale 比例缩放，锚点绝对位置同比缩放，使锚点内容停留在视图中原位置
@@ -1828,6 +2075,8 @@ export class Draw {
     })
     // 渲染&计算&清空历史记录
     this.historyManager.recovery()
+    this.mainHistorySnapshot.reset()
+    this.activeHistoryRange = undefined
     const curIndex = isSetCursor
       ? main?.length
         ? main.length - 1
@@ -1881,66 +2130,71 @@ export class Draw {
 
   private _createPage(pageNo: number) {
     const { width, height } = this.getPageSize(pageNo)
-    const canvas = document.createElement('canvas')
-    canvas.style.width = `${width}px`
-    canvas.style.height = `${height}px`
-    canvas.style.display = 'block'
-    // canvas 元素的 CSS 背景跟随 options.background.color，
-    // 避免页面间隙/背景图未加载/打印背景禁用时露出硬编码的白色
-    canvas.style.backgroundColor = this.options.background.color
-    // 混排横竖版时各页宽度可能不同，页 canvas 水平居中
-    canvas.style.marginLeft = 'auto'
-    canvas.style.marginRight = 'auto'
-    canvas.style.marginBottom = `${this.getPageGap()}px`
-    canvas.setAttribute('data-index', String(pageNo))
-    this.pageContainer.append(canvas)
-    // 调整分辨率
-    const dpr = this.getPagePixelRatio()
-    canvas.width = width * dpr
-    canvas.height = height * dpr
-    canvas.style.cursor = 'text'
-    const ctx = canvas.getContext('2d')!
-    // 初始化上下文配置
-    this._initPageContext(ctx)
-    // 缓存上下文
-    this.pageList.push(canvas)
-    this.ctxList.push(ctx)
+    // const canvas = document.createElement('canvas')
+    // canvas.style.width = `${width}px`
+    // canvas.style.height = `${height}px`
+    // canvas.style.display = 'block'
+    // // canvas 元素的 CSS 背景跟随 options.background.color，
+    // // 避免页面间隙/背景图未加载/打印背景禁用时露出硬编码的白色
+    // canvas.style.backgroundColor = this.options.background.color
+    // // 混排横竖版时各页宽度可能不同，页 canvas 水平居中
+    // canvas.style.marginLeft = 'auto'
+    // canvas.style.marginRight = 'auto'
+    // canvas.style.marginBottom = `${this.getPageGap()}px`
+    // canvas.setAttribute('data-index', String(pageNo))
+    // this.pageContainer.append(canvas)
+    // // 调整分辨率
+    // const dpr = this.getPagePixelRatio()
+    // canvas.width = width * dpr
+    // canvas.height = height * dpr
+    // canvas.style.cursor = 'text'
+    // const ctx = canvas.getContext('2d')!
+    // // 初始化上下文配置
+    // this._initPageContext(ctx)
+    // // 缓存上下文
+    // this.pageList.push(canvas)
+    // this.ctxList.push(ctx)
+    this.backend.create(
+      pageNo,
+      width,
+      height,
+      this.getPageGap(),
+      this.getPagePixelRatio()
+    )
+    // 覆盖 backend 的默认白底，使运行时 background 配置在页面间隙/边缘也生效
+    const page = this.backend.getPage(pageNo)
+    page.style.backgroundColor = this.options.background.color
+    page.style.marginLeft = 'auto'
+    page.style.marginRight = 'auto'
+    page.style.marginBottom = `${this.getPageGap()}px`
   }
 
   // 按各页实际尺寸（方向/缩放/DPR）校正页面 canvas 与容器宽度
-  private _updatePageSizes() {
+  private _updatePageSizes(deferOffscreen = false) {
     const dpr = this.getPagePixelRatio()
     const isPagingMode = this.getIsPagingMode()
+    const immediatePageNoSet = new Set([
+      ...this.visiblePageNoList,
+      this.intersectionPageNo - 1,
+      this.intersectionPageNo,
+      this.intersectionPageNo + 1
+    ])
     this.container.style.width = `${this._getPageMaxWidth()}px`
-    this.pageList.forEach((p, i) => {
+    this.backend.getPageList().forEach((_page, i) => {
       const { width, height } = this.getPageSize(i)
-      p.style.width = `${width}px`
-      p.style.marginBottom = `${this.getPageGap()}px`
-      // 连续页模式高度由内容撑开（_computePageList 已按需调整），仅校正宽度
-      if (isPagingMode) {
-        p.style.height = `${height}px`
-      }
-      const canvasHeight = isPagingMode
-        ? height
-        : Number.parseFloat(p.style.height) || height
-      const pixelWidth = Math.floor(width * dpr)
-      const pixelHeight = Math.floor(canvasHeight * dpr)
-      const isSizeChanged = p.width !== pixelWidth || p.height !== pixelHeight
-      if (isSizeChanged) {
-        p.width = pixelWidth
-        p.height = pixelHeight
-        this._initPageContext(this.ctxList[i])
+      const isDeferred =
+        deferOffscreen && !!this.backend.canvas && !immediatePageNoSet.has(i)
+      this.backend.resize(i, width, height, dpr, {
+        gap: this.getPageGap(),
+        updateCssHeight: isPagingMode,
+        deferPixelResize: isDeferred
+      })
+      if (isDeferred) {
+        this.deferredPageResizeSet.add(i)
+      } else {
+        this.deferredPageResizeSet.delete(i)
       }
     })
-  }
-
-  private _initPageContext(ctx: CanvasRenderingContext2D) {
-    const dpr = this.getPagePixelRatio()
-    ctx.scale(dpr, dpr)
-    // 重置以下属性是因部分浏览器(chrome)会应用css样式
-    ctx.letterSpacing = '0px'
-    ctx.wordSpacing = '0px'
-    ctx.direction = 'ltr'
   }
 
   public getElementFont(el: IElement, scale = 1): string {
@@ -2529,9 +2783,7 @@ export class Draw {
             const anyHidden = tr.tdList.some(td => hiddenMap.get(td.id!))
             const allHidden =
               anyHidden &&
-              tr.tdList.every(
-                td => hiddenMap.get(td.id!) || isEmptyTd(td)
-              )
+              tr.tdList.every(td => hiddenMap.get(td.id!) || isEmptyTd(td))
             if (allHidden) {
               tr.height = 0
               tr.tdList.forEach(td => {
@@ -2554,15 +2806,17 @@ export class Draw {
         metrics.width = elementWidth
         metrics.height = elementHeight
         metrics.boundingBoxDescent = elementHeight
-        // 表格作为块元素与后续内容的垂直间距（可配置，已乘 scale）
-        // 默认 options.table.blockMargin(=8) 与行距 rowMargin 等价，即沿用原行为
-        const tableBlockMargin = this.getTableBlockMargin(element)
-        // 顶部紧贴上一行（抵消通用上下行距），底部预留 tableBlockMargin
-        metrics.boundingBoxAscent = -2 * rowMargin + tableBlockMargin
-        // 后一个元素也是表格则移除底部间距，使两表紧贴
-        if (elementList[i + 1]?.type === ElementType.TABLE) {
-          metrics.boundingBoxAscent = -2 * rowMargin
-        }
+        // 与 upstream/main 一致：表格可视顶部贴行顶，负 ascent 仅抵消行距，
+        // 单元格内容起点才能与表格背景/边框对齐；块间距只作用于底部。
+        const tableBlockMargin =
+          elementList[i + 1]?.type === ElementType.TABLE
+            ? 0
+            : this.getTableBlockMargin(element)
+        metrics.boundingBoxAscent = -rowMargin
+        metrics.boundingBoxDescent = Math.max(
+          0,
+          elementHeight + tableBlockMargin - rowMargin
+        )
       } else if (element.type === ElementType.SEPARATOR) {
         const {
           separator: { lineWidth: defaultLineWidth }
@@ -2936,6 +3190,11 @@ export class Draw {
       }
       // 行结束时逻辑
       if (isWrap || i === elementList.length - 1) {
+        // 非独占行表格：主排版与 upstream/main 的 LayoutEngine 一样执行行内盒子对齐，
+        // 否则表格的 ascent 仍为负，单元格内容会画到单元格上方。
+        if (curRow.elementList.some(element => getIsEmbedTable(element))) {
+          this.layoutEngine._alignEmbedTableRow(curRow)
+        }
         // 段后间距：段落末行增加高度
         // 换行符归属于下一段落元素集合，需从当前段落末尾元素读取
         if (isWrap && element.value === ZERO && !element.listWrap) {
@@ -3135,106 +3394,45 @@ export class Draw {
   }
 
   private _computePageList(): IRow[][] {
-    const pageRowList: IRow[][] = [[]]
     const {
       pageMode,
+      paperDirection,
       pageNumber: { maxPageNo }
     } = this.options
-    const height = this.getHeight()
-    let pageNo = 0
+    const result = this.layoutEngine.computePageList({
+      rowList: this.rowList,
+      elementList: this.elementList,
+      pageMode,
+      paperDirection,
+      maxPageNo
+    })
+    this.elementList = result.elementList
+    this.pageDirectionList = result.pageDirectionList
+    this.isElementListTruncated = result.isElementListTruncated
     if (pageMode === PageMode.CONTINUITY) {
-      this.pageDirectionList = [this.options.paperDirection]
+      const height = this.getHeight()
       const marginHeight = this.getMainOuterHeight(0)
       let pageHeight = marginHeight
-      pageRowList[0] = this.rowList
       // 重置高度
       pageHeight += this.rowList.reduce(
         (pre, cur) => pre + cur.height + (cur.offsetY || 0),
         0
       )
-      const dpr = this.getPagePixelRatio()
-      const pageDom = this.pageList[0]
+      const pageDom = this.backend.getPage(0)
       const pageDomHeight = Number(pageDom.style.height.replace('px', ''))
-      if (pageHeight > pageDomHeight) {
-        pageDom.style.height = `${pageHeight}px`
-        pageDom.height = pageHeight * dpr
-      } else {
-        const reduceHeight = pageHeight < height ? height : pageHeight
-        pageDom.style.height = `${reduceHeight}px`
-        pageDom.height = reduceHeight * dpr
-      }
-      this._initPageContext(this.ctxList[0])
-    } else {
-      // 每页页眉/页脚禁用状态可能不同，按页计算外部占位高度
-      // 溢出页继承当前方向，分页符开启的新节默认使用全局方向
-      const pageDirectionList = [this.options.paperDirection]
-      let direction = this.options.paperDirection
-      let pageLimit = this.getHeight(direction)
-      let pageHeight = this.getMainOuterHeight(0, direction)
-      let prevColumnIndex: number | undefined = undefined
-      for (let i = 0; i < this.rowList.length; i++) {
-        const row = this.rowList[i]
-        const rowOffsetY = row.offsetY || 0
-        // 正文首表格固定上移量：同步到分页累计，避免分页位置与绘制错位
-        const anchorTop = row.anchorTopOffset || 0
-        const rowAdvance = row.height + rowOffsetY - anchorTop
-        // 分栏内栏切换：重置当前页累计高度，留在本页
-        const columnChanged =
-          prevColumnIndex !== undefined &&
-          row.columnIndex !== undefined &&
-          row.columnIndex > 0 &&
-          row.columnIndex !== prevColumnIndex
-        if (columnChanged) {
-          pageHeight = this.getMainOuterHeight(pageNo, direction) + rowAdvance
-          pageRowList[pageNo].push(row)
-        } else if (
-          rowAdvance + pageHeight > pageLimit ||
-          this.rowList[i - 1]?.isPageBreak
-        ) {
-          if (Number.isInteger(maxPageNo) && pageNo >= maxPageNo!) {
-            // 跨页表格片段共享元素索引：按片段边界裁剪表格，
-            // 保留已展示片段内容，不能直接按共享索引整体截断
-            const fragment = row.tableFragment
-            const tableElement = this.elementList[row.startIndex]
-            if (
-              fragment &&
-              tableElement?.type === ElementType.TABLE &&
-              this.tablePaging.truncateTableByFragment(
-                tableElement,
-                fragment,
-                this.elementList
-              )
-            ) {
-              this.elementList = this.elementList.slice(0, row.startIndex + 1)
-            } else {
-              this.elementList = this.elementList.slice(0, row.startIndex)
-            }
-            // elementList 被裁剪，行列表与元素失配，禁用后续增量计算
-            this.isElementListTruncated = true
-            break
-          }
-          pageNo++
-          const prevRow = this.rowList[i - 1]
-          if (prevRow?.isPageBreak) {
-            direction = prevRow.paperDirection || this.options.paperDirection
-            pageLimit = this.getHeight(direction)
-          }
-          pageDirectionList[pageNo] = direction
-          pageHeight = this.getMainOuterHeight(pageNo, direction) + rowAdvance
-          pageRowList.push([row])
-        } else {
-          pageHeight += rowAdvance
-          pageRowList[pageNo].push(row)
-        }
-        prevColumnIndex = row.columnIndex
-      }
-      this.pageDirectionList = pageDirectionList
+      const nextHeight =
+        pageHeight > pageDomHeight
+          ? pageHeight
+          : pageHeight < height
+            ? height
+            : pageHeight
+      this.backend.resizeHeight(0, nextHeight, this.getPagePixelRatio())
     }
-    return pageRowList
+    return result.pageRowList
   }
 
   private _drawHighlight(
-    ctx: CanvasRenderingContext2D,
+    ctx: IRenderContext,
     payload: IDrawRowPayload
   ) {
     const { rowList, positionList, elementList } = payload
@@ -3242,6 +3440,11 @@ export class Draw {
     const highlightMarginHeight = this.getHighlightMarginHeight()
     for (let i = 0; i < rowList.length; i++) {
       const curRow = rowList[i]
+      // 内容高度：不含段后间距与区域补高
+      const rowContentHeight =
+        curRow.height -
+        (curRow.spacingAfter || 0) -
+        (curRow.areaPadding?.height || 0)
       let preHighlight = ''
       for (let j = 0; j < curRow.elementList.length; j++) {
         const element = curRow.elementList[j]
@@ -3270,8 +3473,10 @@ export class Draw {
             x - offsetX,
             y + marginHeight - highlightMarginHeight, // 先减去行margin，再加上高亮margin
             element.metrics.width + offsetX,
-            curRow.height - 2 * marginHeight + 2 * highlightMarginHeight,
-            highlight
+            rowContentHeight - 2 * marginHeight + 2 * highlightMarginHeight,
+            highlight,
+            undefined,
+            !!curRow.direction
           )
         } else if (preHighlight) {
           // 之前是高亮元素，当前不是需立即绘制
@@ -3283,11 +3488,17 @@ export class Draw {
     }
   }
 
-  public drawRow(ctx: CanvasRenderingContext2D, payload: IDrawRowPayload) {
+  public drawRow(ctx: IRenderContext, payload: DrawRowPayload) {
     // 优先绘制高亮元素
     this._drawHighlight(ctx, payload)
     // 绘制元素、下划线、删除线、选区
-    const { scale, group, lineBreak, whiteSpace } = this.options
+    const {
+      scale,
+      table: { tdPadding },
+      group,
+      lineBreak,
+      whiteSpace
+    } = this.options
     const {
       rowList,
       pageNo,
@@ -3295,6 +3506,7 @@ export class Draw {
       positionList,
       startIndex,
       zone,
+      keyContext = {},
       isInTable = false,
       isDrawLineBreak = !lineBreak.disabled,
       isDrawWhiteSpace = !whiteSpace.disabled,
@@ -3305,9 +3517,40 @@ export class Draw {
     const { isCrossRowCol, tableId } = this.range.getRange()
     // 单元格级选中区域（2.1）：独立于文本选区渲染
     const cellSelection = this.range.getCellSelection()
+    const rowZone = zone ?? EditorZone.MAIN
+    const zoneKey = buildZoneKey(rowZone, pageNo)
+    const containerKey = keyContext.containerKey ?? zoneKey
+    const tablePath = keyContext.tablePath ?? []
     let index = startIndex
     for (let i = 0; i < rowList.length; i++) {
       const curRow = rowList[i]
+      const fragment = curRow.tableFragment
+      const fragmentKey = fragment
+        ? buildTableFragmentKey({
+            containerKey,
+            // 片段行内的表格元素（非独占行表格前可能有同行文字）
+            tableId:
+              curRow.elementList.find(
+                element => element.type === ElementType.TABLE
+              )?.id ?? `table:${curRow.startIndex}`,
+            tablePath,
+            ...fragment
+          })
+        : undefined
+      if (fragmentKey) {
+        ctx.beginGroup?.(fragmentKey, 'table-fragment')
+      }
+      const rowKey = buildRowKey({
+        zoneKey,
+        containerKey: fragmentKey ?? containerKey,
+        occurrence: i
+      })
+      ctx.beginGroup?.(rowKey, 'row')
+      // 内容高度：不含段后间距与区域补高
+      const rowContentHeight =
+        curRow.height -
+        (curRow.spacingAfter || 0) -
+        (curRow.areaPadding?.height || 0)
       // 选区绘制记录
       const rangeRecord: IElementFillRect = {
         x: 0,
@@ -3315,7 +3558,11 @@ export class Draw {
         width: 0,
         height: 0
       }
+      const rangePositionList: IElementPosition[] | null = curRow.direction
+        ? []
+        : null
       let tableRangeElement: IElement | null = null
+      let tableRangePosition: IElementPosition | null = null
       for (let j = 0; j < curRow.elementList.length; j++) {
         const element = curRow.elementList[j]
         // 表格跨页片段行：索引以行起始数据索引为基准，
@@ -3332,6 +3579,7 @@ export class Draw {
           positionList[curRow.startIndex + j]
         const {
           ascent: offsetY,
+          bidiLevel,
           coordinate: {
             leftTop: [x, y]
           }
@@ -3426,39 +3674,92 @@ export class Draw {
         } else if (element.type === ElementType.LATEX) {
           this.textParticle.complete()
           this.laTexParticle.render(ctx, element, x, y + offsetY)
-        } else if (element.type === ElementType.TABLE) {
-          const isCellSelectMatch =
-            !!cellSelection && cellSelection.tableId === element.id
-          if (isCrossRowCol || isCellSelectMatch) {
-            rangeRecord.x = x
-            rangeRecord.y = y
-            tableRangeElement = element
-          }
-          this.tableParticle.render(ctx, element, x, y, curRow.tableFragment)
-        } else if (element.type === ElementType.HYPERLINK) {
+        } else if (element.type === ElementType.TEXT_BOX) {
+          // 文本框在前景层单独绘制
           this.textParticle.complete()
-          this.hyperlinkParticle.render(ctx, element, x, y + offsetY)
+        } else if (element.type === ElementType.TABLE) {
+          // 表格可视顶部：独占行表格贴行顶，非独占行表格按行内盒子垂直对齐定位
+          const tableTop = y + getTableTopOffset(element, elementPosition)
+          if (isCrossRowCol) {
+            // 非独占行表格与文字同行，不覆盖同行文字已记录的选区起点
+            if (!getIsEmbedTable(element)) {
+              rangeRecord.x = x
+              rangeRecord.y = y
+            }
+            tableRangeElement = element
+            tableRangePosition = elementPosition
+          }
+          this.tableParticle.render(
+            ctx,
+            element,
+            x,
+            tableTop,
+            curRow.tableFragment
+          )
+        } else if (element.type === ElementType.HYPERLINK) {
+          if (curRow.direction) {
+            // 方向行共享整形和 BiDi run，避免逐元素绘制破坏连写
+            if (!element.color) {
+              element.color = this.options.defaultHyperlinkColor
+            }
+            if (element.underline === undefined) element.underline = true
+            this.textParticle.record(ctx, element, x, y + offsetY)
+          } else {
+            // 普通 LTR 保留原超链接绘制路径
+            this.textParticle.complete()
+            this.hyperlinkParticle.render(ctx, element, x, y + offsetY)
+          }
         } else if (element.type === ElementType.LABEL) {
           this.textParticle.complete()
-          this.labelParticle.render(ctx, element, x, y + offsetY)
+          this.labelParticle.render(
+            ctx,
+            element,
+            x,
+            y + offsetY,
+            curRow.direction
+          )
         } else if (element.type === ElementType.DATE) {
           const nextElement = curRow.elementList[j + 1]
-          // 释放之前的
-          if (!preElement || preElement.dateId !== element.dateId) {
+          // LTR 保持原日期分段；方向行与相邻文本共享完整整形 run
+          if (
+            !curRow.direction &&
+            (!preElement || preElement.dateId !== element.dateId)
+          ) {
             this.textParticle.complete()
           }
           this.textParticle.record(ctx, element, x, y + offsetY)
-          if (!nextElement || nextElement.dateId !== element.dateId) {
-            // 手动触发渲染
+          if (
+            !curRow.direction &&
+            (!nextElement || nextElement.dateId !== element.dateId)
+          ) {
             this.textParticle.complete()
           }
-        } else if (element.type === ElementType.SUPERSCRIPT) {
+        } else if (
+          element.type === ElementType.SUPERSCRIPT ||
+          element.type === ElementType.FOOTNOTE
+        ) {
           this.textParticle.complete()
-          this.superscriptParticle.render(ctx, element, x, y + offsetY)
+          this.superscriptParticle.render(
+            ctx,
+            element,
+            x,
+            y + offsetY,
+            curRow.direction
+              ? getBidiRunDirection(bidiLevel, curRow.direction)
+              : undefined
+          )
         } else if (element.type === ElementType.SUBSCRIPT) {
           this.underline.render(ctx)
           this.textParticle.complete()
-          this.subscriptParticle.render(ctx, element, x, y + offsetY)
+          this.subscriptParticle.render(
+            ctx,
+            element,
+            x,
+            y + offsetY,
+            curRow.direction
+              ? getBidiRunDirection(bidiLevel, curRow.direction)
+              : undefined
+          )
         } else if (element.type === ElementType.SEPARATOR) {
           this.separatorParticle.render(ctx, element, x, y)
         } else if (element.type === ElementType.PAGE_BREAK) {
@@ -3491,9 +3792,12 @@ export class Draw {
           })
         } else if (element.type === ElementType.TAB) {
           this.textParticle.complete()
+          // 制表位命中位点时的前导符填充
+          this.textParticle.renderTabLeader(ctx, element, x, y + offsetY)
         } else if (
-          element.rowFlex === RowFlex.ALIGNMENT ||
-          element.rowFlex === RowFlex.JUSTIFY
+          !curRow.direction &&
+          (element.rowFlex === RowFlex.ALIGNMENT ||
+            element.rowFlex === RowFlex.JUSTIFY)
         ) {
           // 如果是两端对齐，因canvas目前不支持letterSpacing需单独绘制文本
           // 先刷出已缓冲内容（如零宽补偿字符 ZERO），再以自身坐标重绘，
@@ -3514,7 +3818,7 @@ export class Draw {
           if (
             element.width ||
             element.letterSpacing ||
-            PUNCTUATION_REG.test(element.value)
+            (!curRow.direction && PUNCTUATION_REG.test(element.value))
           ) {
             this.textParticle.complete()
           }
@@ -3527,11 +3831,21 @@ export class Draw {
           !curRow.isWidthNotEnough &&
           j === curRow.elementList.length - 1
         ) {
-          this.lineBreakParticle.render(ctx, element, x, y + curRow.height / 2)
+          this.lineBreakParticle.render(
+            ctx,
+            element,
+            x,
+            y + rowContentHeight / 2
+          )
         }
         // 空白符绘制
         if (isDrawWhiteSpace && WHITE_SPACE_REG.test(element.value)) {
-          this.whiteSpaceParticle.render(ctx, element, x, y + curRow.height / 2)
+          this.whiteSpaceParticle.render(
+            ctx,
+            element,
+            x,
+            y + rowContentHeight / 2
+          )
         }
         // 边框绘制（目前仅支持控件）
         if (element.control?.border) {
@@ -3544,23 +3858,12 @@ export class Draw {
           }
           // 当前元素位置信息记录
           const rowMargin = this.getElementRowMargin(element)
-          if (curRow.isImageOnlyRow) {
-            // 纯图行：边框紧贴图片盒本身（含题注行时行高含题注预留，
-            // 边框不应罩到题注区域）
-            this.control.recordBorderInfo(
-              x,
-              y,
-              element.metrics.width,
-              element.metrics.height
-            )
-          } else {
-            this.control.recordBorderInfo(
-              x,
-              y + rowMargin,
-              element.metrics.width,
-              curRow.height - 2 * rowMargin
-            )
-          }
+          this.control.recordBorderInfo(
+            x,
+            y + rowMargin,
+            element.metrics.width,
+            curRow.height - 2 * rowMargin
+          )
         } else if (preElement?.control?.border) {
           this.control.drawBorder(ctx)
         }
@@ -3589,11 +3892,12 @@ export class Draw {
           this.underline.recordFillInfo(
             ctx,
             x - offsetX,
-            y + curRow.height - rowMargin + offsetY,
+            y + rowContentHeight - rowMargin + offsetY,
             metrics.width + offsetX,
             0,
             color,
-            element.textDecoration?.style
+            element.textDecoration?.style,
+            !!curRow.direction
           )
         } else if (preElement?.underline || preElement?.control?.underline) {
           this.underline.render(ctx)
@@ -3615,8 +3919,7 @@ export class Draw {
               this.strikeout.render(ctx)
             }
             // 基线文字测量信息
-            const standardMetrics = this.textParticle.measureBasisWord(
-              ctx,
+            const standardMetrics = this.textMeasurer.measureBasis(
               this.getElementFont(element)
             )
             // 文字渲染位置 + 基线文字下偏移量 - 一半文字高度
@@ -3631,7 +3934,16 @@ export class Draw {
             } else if (element.type === ElementType.SUPERSCRIPT) {
               adjustY += this.superscriptParticle.getOffsetY(element)
             }
-            this.strikeout.recordFillInfo(ctx, x, adjustY, metrics.width)
+            this.strikeout.recordFillInfo(
+              ctx,
+              x,
+              adjustY,
+              metrics.width,
+              undefined,
+              undefined,
+              undefined,
+              !!curRow.direction
+            )
           }
         } else if (preElement?.strikeout) {
           this.strikeout.render(ctx)
@@ -3670,10 +3982,25 @@ export class Draw {
             if (startIndex === index) {
               const nextElement = elementList[startIndex + 1]
               if (nextElement && nextElement.value === ZERO) {
-                rangeRecord.x = x + metrics.width
+                rangeRecord.x =
+                  curRow.direction === TextDirection.RTL
+                    ? x - this.options.rangeMinWidth
+                    : x + metrics.width
                 rangeRecord.y = y
-                rangeRecord.height = curRow.height - (curRow.spacingAfter || 0)
+                rangeRecord.height = rowContentHeight
                 rangeRecord.width += this.options.rangeMinWidth
+              }
+            } else if (rangePositionList) {
+              if (metrics.width || curRow.elementList.length > 1) {
+                rangePositionList.push(elementPosition)
+              } else {
+                rangeRecord.x =
+                  curRow.direction === TextDirection.RTL
+                    ? x - this.options.rangeMinWidth
+                    : x
+                rangeRecord.y = y
+                rangeRecord.height = rowContentHeight
+                rangeRecord.width = this.options.rangeMinWidth
               }
             } else {
               let rangeWidth = metrics.width
@@ -3685,7 +4012,7 @@ export class Draw {
               if (!rangeRecord.width) {
                 rangeRecord.x = x
                 rangeRecord.y = y
-                rangeRecord.height = curRow.height - (curRow.spacingAfter || 0)
+                rangeRecord.height = rowContentHeight
               }
               rangeRecord.width += rangeWidth
             }
@@ -3698,7 +4025,7 @@ export class Draw {
             x,
             y,
             metrics.width,
-            curRow.height - (curRow.spacingAfter || 0)
+            rowContentHeight
           )
         }
         if (Object.keys(styleBackup).length) {
@@ -3714,20 +4041,26 @@ export class Draw {
           !element.hide &&
           !this.traceParticle.isTraceHidden(element)
         ) {
+          const tdPaddingWidth = tdPadding[1] + tdPadding[3]
           const fragment = curRow.tableFragment
+          // 表格数据下标作为兜底标识（片段行起点可能不是表格）
+          const tableIdentity = element.id ?? `table:${curRow.startIndex + j}`
           // 续页回显表头内容（使用一次性位置列表，不绘制选区）
           if (curRow.repeatTdPositionList?.length) {
-            for (const {
-              td,
-              positionList: repeatPositionList
-            } of curRow.repeatTdPositionList) {
-              const tdPaddingWidth =
-                (td.tdPadding ??
-                  element.tdPadding ??
-                  this.options.table.tdPadding)[1] +
-                (td.tdPadding ??
-                  element.tdPadding ??
-                  this.options.table.tdPadding)[3]
+            for (const [
+              repeatTdIndex,
+              { td, positionList: repeatPositionList }
+            ] of curRow.repeatTdPositionList.entries()) {
+              const trIndex = td.trIndex ?? 0
+              const tdIndex = td.tdIndex ?? repeatTdIndex
+              const tdIdentity = td.id ?? `td:${trIndex}:${tdIndex}`
+              const repeatKey = buildRepeatHeaderKey({
+                fragmentKey: fragmentKey ?? rowKey,
+                trIndex,
+                tdIndex,
+                tdId: td.id
+              })
+              ctx.beginGroup?.(repeatKey, 'repeat-header')
               this.drawRow(ctx, {
                 elementList: td.value,
                 positionList: repeatPositionList,
@@ -3736,9 +4069,18 @@ export class Draw {
                 startIndex: 0,
                 innerWidth: (td.width! - tdPaddingWidth) * scale,
                 zone,
+                keyContext: {
+                  containerKey: repeatKey,
+                  tablePath: [
+                    ...tablePath,
+                    `${tableIdentity}/tr:${trIndex}/${tdIdentity}`
+                  ]
+                },
+                isInTable: true,
                 isDrawLineBreak,
                 isDrawRange: false
               })
+              ctx.endGroup?.()
             }
           }
           // 遍历片段范围行与进位合并单元格，仅绘制窗口内的内容行
@@ -3763,8 +4105,10 @@ export class Draw {
               // 携带到续页的跨行合并单元格必须限制在背景/边框同一窗口内，
               // 否则内容尾部会越出单元格窗口。
               if (td.rowIndex! < fragment.startTrIndex && windowStart > 0) {
-                const backgroundOffsetY =
-                  this.tableParticle.getTdWindowOffsetY(windowStart, fragment)
+                const backgroundOffsetY = this.tableParticle.getTdWindowOffsetY(
+                  windowStart,
+                  fragment
+                )
                 clipRect = [
                   Math.round(x + td.x! * scale),
                   Math.round(y + td.y! * scale + backgroundOffsetY),
@@ -3783,6 +4127,10 @@ export class Draw {
                 startIndex = visible.startIndex
               }
             }
+            const trIndex = td.trIndex ?? 0
+            const tdIndex = td.tdIndex ?? 0
+            const tdIdentity = td.id ?? `td:${trIndex}:${tdIndex}`
+            const tdPath = `${tableIdentity}/tr:${trIndex}/${tdIdentity}`
             ctx.save()
             if (clipRect) {
               ctx.beginPath()
@@ -3797,6 +4145,10 @@ export class Draw {
               startIndex,
               innerWidth: (td.width! - tdPaddingWidth) * scale,
               zone,
+              keyContext: {
+                containerKey: `${fragmentKey ?? rowKey}/${tdPath}`,
+                tablePath: [...tablePath, tdPath]
+              },
               isInTable: true,
               isDrawLineBreak
             })
@@ -3804,7 +4156,13 @@ export class Draw {
           }
           // 单元格内容（尤其是自适应图片）绘制在边框之后会遮挡上下边框，
           // 内容绘制完成后再描边，保证边框位于最上层
-          this.tableParticle.drawBorder(ctx, element, x, y, curRow.tableFragment)
+          this.tableParticle.drawBorder(
+            ctx as unknown as CanvasRenderingContext2D,
+            element,
+            x,
+            y,
+            curRow.tableFragment
+          )
         }
       }
       // 绘制列表样式
@@ -3824,8 +4182,28 @@ export class Draw {
       this.traceParticle.flush(ctx)
       // 绘制批注样式
       this.group.render(ctx)
-      // 绘制选区
-      if (!isPrintMode && !isGraffitiMode) {
+      // LTR 不创建视觉选区结果；方向行仅在存在选区位置时计算矩形
+      const visualRangeRects = rangePositionList?.length
+        ? getVisualRangeRects(rangePositionList, rowContentHeight)
+        : null
+      const hasRange =
+        !isPrintMode &&
+        !isGraffitiMode &&
+        (Boolean(
+          visualRangeRects?.length || (rangeRecord.width && rangeRecord.height)
+        ) ||
+          (isDrawRange &&
+            isCrossRowCol &&
+            tableRangeElement &&
+            tableRangeElement.id === tableId))
+      ctx.beginGroup?.(buildLayerKey(pageNo, 'selection'), 'layer')
+      if (hasRange) {
+        ctx.beginGroup?.(`${rowKey}:selection`, 'group')
+        if (visualRangeRects) {
+          for (const rect of visualRangeRects) {
+            this.range.render(ctx, rect.x, rect.y, rect.width, rect.height)
+          }
+        }
         if (rangeRecord.width && rangeRecord.height) {
           const { x, y, width, height } = rangeRecord
           this.range.render(ctx, x, y, width, height)
@@ -3834,29 +4212,31 @@ export class Draw {
           isDrawRange &&
           (isCrossRowCol || !!cellSelection) &&
           tableRangeElement &&
-          tableRangeElement.id === (cellSelection?.tableId ?? tableId)
+          tableRangeElement.id === (cellSelection?.tableId ?? tableId) &&
+          tableRangePosition
         ) {
           const {
             coordinate: {
               leftTop: [x, y]
             }
-          } = curRow.fragmentPosition || positionList[curRow.startIndex]
+          } = tableRangePosition
           this.tableParticle.drawRange(
             ctx,
             tableRangeElement,
             x,
-            y,
+            y + getTableTopOffset(tableRangeElement, tableRangePosition),
             curRow.tableFragment
           )
         }
+        ctx.endGroup?.()
       }
+      ctx.endGroup?.()
+      ctx.endGroup?.()
+      if (fragmentKey) ctx.endGroup?.()
     }
   }
 
-  private _drawFloat(
-    ctx: CanvasRenderingContext2D,
-    payload: IDrawFloatPayload
-  ) {
+  private _drawFloat(ctx: IRenderContext, payload: IDrawFloatPayload) {
     const floatPositionList = this.position.getFloatPositionList()
     const { imgDisplays, pageNo } = payload
     for (let e = 0; e < floatPositionList.length; e++) {
@@ -3877,19 +4257,29 @@ export class Draw {
   }
 
   private _clearPage(pageNo: number) {
-    const ctx = this.ctxList[pageNo]
-    const pageDom = this.pageList[pageNo]
-    ctx.clearRect(
-      0,
-      0,
-      Math.max(pageDom.width, this.getWidth()),
-      Math.max(pageDom.height, this.getHeight())
-    )
+    const canvas = this.backend.canvas
+    if (canvas) {
+      const ctx = canvas.getContext(pageNo)
+      const pageDom = canvas.getPage(pageNo)
+      ctx.clearRect(
+        0,
+        0,
+        Math.max(pageDom.width, this.getWidth()),
+        Math.max(pageDom.height, this.getHeight())
+      )
+    }
     this.blockParticle.clear()
   }
 
   private _drawPage(payload: IDrawPagePayload) {
     const { elementList, positionList, rowList, pageNo } = payload
+    if (this.deferredPageResizeSet.delete(pageNo)) {
+      const { width, height } = this.getPageSize(pageNo)
+      this.backend.resize(pageNo, width, height, this.getPagePixelRatio(), {
+        gap: this.getPageGap(),
+        updateCssHeight: this.getIsPagingMode()
+      })
+    }
     const {
       inactiveAlpha,
       pageMode,
@@ -3902,7 +4292,6 @@ export class Draw {
     const isPrintMode = this.mode === EditorMode.PRINT
     const isContinuityMode = pageMode === PageMode.CONTINUITY
     const { innerWidth } = this.getPageSize(pageNo)
-    const ctx = this.ctxList[pageNo]
     // 注入条件块表格单元格 overlay（编辑态随机色 / 报告态脚本背景）
     this.tableParticle.setConditionOverlay({
       mode: this.mode,
@@ -3920,9 +4309,12 @@ export class Draw {
         return table ? this.conditionManager.getTdBadge(table, td) : undefined
       }
     })
+    const ctx = new DisplayList()
+    this._clearPage(pageNo)
+    ctx.beginGroup(buildPageKey(pageNo), 'page')
+    ctx.beginGroup(buildLayerKey(pageNo, 'background'), 'layer')
     // 判断当前激活区域-非正文区域时元素透明度降低
     ctx.globalAlpha = !this.zone.isMainActive() ? inactiveAlpha : 1
-    this._clearPage(pageNo)
     // 绘制背景
     if (
       !isPrintMode ||
@@ -3953,10 +4345,14 @@ export class Draw {
       pageNo,
       imgDisplays: [ImageDisplay.FLOAT_BOTTOM]
     })
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'control-highlight'), 'layer')
     // 控件高亮
     if (!isPrintMode) {
       this.control.renderHighlightList(ctx, pageNo)
     }
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'content'), 'layer')
     // 渲染元素
     const index = rowList[0]?.startIndex
     this.drawRow(ctx, {
@@ -3966,9 +4362,12 @@ export class Draw {
       pageNo,
       startIndex: index,
       innerWidth,
-      zone: EditorZone.MAIN
+      zone: EditorZone.MAIN,
+      // 文本框内的选区下标为 valueList 下标，不作用于正文
+      isDrawRange: !this.position.getPositionContext().isTextBox
     })
     if (this.getIsPagingMode()) {
+      this.footnote.render(ctx, pageNo)
       // 绘制页眉
       if (!header.disabled) {
         this.header.render(ctx, pageNo)
@@ -3982,15 +4381,23 @@ export class Draw {
         this.footer.render(ctx, pageNo)
       }
     }
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'foreground'), 'layer')
     // 渲染浮于文字上方元素
     this._drawFloat(ctx, {
       pageNo,
       imgDisplays: [ImageDisplay.FLOAT_TOP, ImageDisplay.SURROUND]
     })
+    // 渲染文本框
+    this.textBox.render(ctx, pageNo)
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'search'), 'layer')
     // 搜索匹配绘制
     if (!isPrintMode && this.search.getSearchKeyword()) {
       this.search.render(ctx, pageNo)
     }
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'decoration'), 'layer')
     // 拼写检查错词绘制
     if (!isPrintMode && this.spellcheck.getSpellcheckRangeList().length) {
       this.spellcheck.render(ctx, pageNo)
@@ -4003,16 +4410,22 @@ export class Draw {
     if (!lineNumber.disabled) {
       this.lineNumber.render(ctx, pageNo)
     }
+    // 段落拖拽手柄
+    this.paragraphDragParticle.render(ctx, pageNo)
     // 绘制页面边框
     if (!pageBorder.disabled) {
       this.pageBorder.render(ctx, pageNo)
     }
     // 绘制签章
     this.badge.render(ctx, pageNo)
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'graffiti'), 'layer')
     // 绘制涂鸦
     if (this.isGraffitiMode()) {
       this.graffiti.render(ctx, pageNo)
     }
+    ctx.endGroup()
+    ctx.beginGroup(buildLayerKey(pageNo, 'watermark'), 'layer')
     // 绘制水印（顶层）
     if (
       !isContinuityMode &&
@@ -4021,32 +4434,42 @@ export class Draw {
     ) {
       this.waterMark.render(ctx, pageNo)
     }
+    ctx.endGroup()
+    ctx.endGroup()
+    this.backend.renderPage(pageNo, ctx)
   }
 
   private _disconnectLazyRender() {
-    this.lazyRenderIntersectionObserver?.disconnect()
+    this.backend.disconnectVisibility()
   }
 
   private _lazyRender() {
     const positionList = this.position.getOriginalMainPositionList()
     const elementList = this.getOriginalMainElementList()
-    this._disconnectLazyRender()
-    this.lazyRenderIntersectionObserver = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const index = Number((<HTMLCanvasElement>entry.target).dataset.index)
-          this._drawPage({
-            elementList,
-            positionList,
-            rowList: this.pageRowList[index],
-            pageNo: index
-          })
-        }
+    const renderedPageNoSet = new Set<number>()
+    const drawPage = (pageNo: number) => {
+      if (renderedPageNoSet.has(pageNo) || !this.pageRowList[pageNo]) return
+      renderedPageNoSet.add(pageNo)
+      this._drawPage({
+        elementList,
+        positionList,
+        rowList: this.pageRowList[pageNo],
+        pageNo
       })
+    }
+    // 可见性回调是异步的，输入时先绘制光标页和已知可见页，
+    // 避免逐字重建观察器让字符反馈延迟到后续帧
+    const immediatePageNoSet = new Set([
+      ...this.visiblePageNoList,
+      this.intersectionPageNo,
+      this.pageNo,
+      this.position.getCursorPosition()?.pageNo
+    ])
+    immediatePageNoSet.forEach(pageNo => {
+      if (pageNo !== undefined) drawPage(pageNo)
     })
-    this.pageList.forEach(el => {
-      this.lazyRenderIntersectionObserver!.observe(el)
-    })
+    // 滚动进入新页面时再补绘；同一批次已同步绘制的页面不重复绘制
+    this.backend.observeVisibility(drawPage)
   }
 
   private _immediateRender() {
@@ -4067,10 +4490,10 @@ export class Draw {
     // 文档结构可能变化，重建条件单元格映射与角标去重集合
     this.conditionTdTableMap = null
     this.conditionBadgeDrawn.clear()
-    // 同步已存在 canvas 元素的 CSS 背景色，使其在页面间隙/边缘处
+    // 同步已存在页面元素的 CSS 背景色，使其在页面间隙/边缘处
     // 与 options.background.color 保持一致（运行时切换 background 也生效）
     const cssBgColor = this.options.background.color
-    for (const canvas of this.pageList) {
+    for (const canvas of this.backend.getPageList()) {
       if (canvas.style.backgroundColor !== cssBgColor) {
         canvas.style.backgroundColor = cssBgColor
       }
@@ -4084,9 +4507,16 @@ export class Draw {
       isInit = false,
       isSourceHistory = false,
       isFirstRender = false,
-      isFocus = true
-    } = payload || {}
+      isFocus = true,
+      scaleFrom
+    } = (payload || {}) as IDrawOption & { scaleFrom?: number }
     let { curIndex } = payload || {}
+    let historyDirtyRange: IComputeRange | undefined
+    // 非历史回写（如级联计算）可能修改最后快照之外的元素，撤销时不得
+    // 再使用该快照的局部区间；下次用户编辑会重新建立有效区间
+    if (isCompute && !isSubmitHistory && !isSourceHistory) {
+      this.activeHistoryRange = undefined
+    }
     const innerWidth = this.getInnerWidth()
     const isPagingMode = this.getIsPagingMode()
     // 缓存当前页数信息
@@ -4127,35 +4557,58 @@ export class Draw {
         elementList: this.elementList,
         isMainBody: true
       }
-      // 行级增量行计算：消费本次编辑的脏区间，从受影响行续算至收敛；
-      // 无脏区间或门控不满足时退回全量，行为与未开启时一致
-      const incrementalResult = this.incrementalRowComputer.tryCompute(
-        this.incrementalRowComputer.consumeDirtyRange(),
-        rowComputePayload
-      )
-      this.rawRowList =
-        incrementalResult?.rowList ?? this.computeRowList(rowComputePayload)
-      this.incrementalRowComputer.observeLayout()
-      // 分页模式下跨页表格在渲染层拆分为按页片段行
-      if (isPagingMode) {
-        this.rowList = this.tablePaging.splitTableRowAcrossPages(
-          this.rawRowList
-        )
-      } else {
-        this.rowList = this.rawRowList
+      const dirtyRange = this.incrementalRowComputer.consumeDirtyRange()
+      const scaledRowList =
+        scaleFrom === undefined
+          ? null
+          : this.scaledRowComputer.tryScale(scaleFrom, rowComputePayload)
+      // 缩放只复用断行；普通编辑仍从受影响行续算至收敛
+      const incrementalResult = scaledRowList
+        ? null
+        : this.incrementalRowComputer.tryCompute(dirtyRange, rowComputePayload)
+      // 只有增量排版成功，脏区间才足以证明区间外数据未被修改
+      historyDirtyRange = incrementalResult ? dirtyRange : undefined
+      if (!incrementalResult) {
+        this.footnote.recovery()
       }
-      // 页面信息（maxPageNo 截断会重置该标志）
-      this.isElementListTruncated = false
-      this.pageRowList = this._computePageList()
+      const computeMainLayout = () => {
+        this.rawRowList =
+          scaledRowList ??
+          incrementalResult?.rowList ??
+          this.computeRowList(rowComputePayload)
+        // 分页模式下跨页表格在渲染层拆分为按页片段行
+        if (isPagingMode) {
+          this.rowList = this.tablePaging.splitTableRowAcrossPages(
+            this.rawRowList
+          )
+        } else {
+          this.rowList = this.rawRowList
+        }
+        // 页面信息（maxPageNo 截断会重置该标志）
+        this.isElementListTruncated = false
+        this.pageRowList = this._computePageList()
+        this.footnote.compute()
+      }
+      computeMainLayout()
+      // 脚注高度会反向影响正文分页，含脚注时再进行一次高度回流
+      if (isPagingMode && this.footnote.isReferenceExist()) {
+        computeMainLayout()
+      }
+      this.incrementalRowComputer.observeLayout()
       // 位置信息（增量行计算成功时，首个变动行之前的页位置可复用缓存）
       const fromPageNo = incrementalResult
         ? this.incrementalRowComputer.findPageNoOfRow(
             incrementalResult.firstChangedRow
           )
         : undefined
-      this.position.computePositionList({ fromPageNo })
+      this.position.computePositionList({
+        fromPageNo,
+        isReuseUnchangedPages: !!incrementalResult
+      })
       // 区域信息
       this.area.compute()
+      // 文本框信息
+      this.textBox.compute(!!incrementalResult)
       if (!this.isPrintMode()) {
         // 搜索信息
         const searchKeyword = this.search.getSearchKeyword()
@@ -4175,17 +4628,20 @@ export class Draw {
     this.cursor.recoveryCursor()
     // 创建纸张
     for (let i = 0; i < this.pageRowList.length; i++) {
-      if (!this.pageList[i]) {
+      if (!this.backend.getPage(i)) {
         this._createPage(i)
       }
     }
     // 移除多余页
     const curPageCount = this.pageRowList.length
-    const prePageCount = this.pageList.length
+    const prePageCount = this.backend.getPageList().length
     if (prePageCount > curPageCount) {
       const deleteCount = prePageCount - curPageCount
-      this.ctxList.splice(curPageCount, deleteCount)
-      this.pageList
+      for (let i = curPageCount; i < prePageCount; i++) {
+        this.deferredPageResizeSet.delete(i)
+      }
+      this.backend
+        .getPageList()
         .splice(curPageCount, deleteCount)
         .forEach(page => page.remove())
     }
@@ -4196,6 +4652,19 @@ export class Draw {
       )
     if (isPageDirectionChanged) {
       this._updatePageSizes()
+    }
+    const isMultiplePageLayout =
+      isPagingMode && this.options.pageLayout === PageLayout.MULTIPLE
+    if (isMultiplePageLayout || this.pageLayout.isActive()) {
+      this.pageLayout.update({
+        pageList: this.backend.getPageList(),
+        pageWidth: this.getWidth(),
+        pageHeight: this.getHeight(),
+        pageGap: this.getPageGap(),
+        minPageWidth: this._getPageMaxWidth(),
+        isMultiple: isMultiplePageLayout,
+        isPageDirectionChanged
+      })
     }
     // 绘制元素
     // 连续页因为有高度的变化会导致canvas渲染空白，需立即渲染，否则会出现闪动
@@ -4216,7 +4685,7 @@ export class Draw {
       (isSubmitHistory && !isFirstRender) ||
       (curIndex !== undefined && this.historyManager.isStackEmpty())
     ) {
-      this.submitHistory(curIndex)
+      this.submitHistory(curIndex, historyDirtyRange)
     }
     if (isCompute && this.eventBus.isSubscribe('renderChange')) {
       this.eventBus.emit('renderChange')
@@ -4237,14 +4706,18 @@ export class Draw {
       ) {
         this.tableTool.render()
       }
+      // 区域工具重新渲染
+      if (isCompute && !this.isReadonly()) {
+        this.areaTool.render()
+      }
+      // 文本框工具重新渲染
+      this.textBoxTool.render()
       // 页眉指示器重新渲染
       if (isCompute && !this.zone.isMainActive()) {
         this.zone.drawZoneIndicator()
       }
       // 标尺重新渲染
-      if (isCompute) {
-        this.ruler.render()
-      }
+      this.ruler.render()
       // 页数改变
       if (oldPageSize !== this.pageRowList.length) {
         if (this.listener.pageSizeChange) {
@@ -4292,8 +4765,11 @@ export class Draw {
         curIndex !== undefined ? positionList[curIndex] : null
       )
     }
+    // 光标位置确定后重新锚定区域工具
+    this.areaTool.render()
+    // 选中整个文本框时不展示光标
+    let isShowCursor = !positionContext.isTextBoxObject
     // 定位到图片元素并且位置发生变化
-    let isShowCursor = true
     if (
       curIndex !== undefined &&
       positionContext.isImage &&
@@ -4367,10 +4843,28 @@ export class Draw {
     }
   }
 
-  public submitHistory(curIndex: number | undefined) {
+  public submitHistory(
+    curIndex: number | undefined,
+    dirtyRange?: IComputeRange
+  ) {
     if (this.options.historyMaxRecordCount === 0) return
+    // 需求：仅记录可编辑占位符的变化。空栈（首次基线）始终入栈。
+    let curSig: string | null = null
+    if (this.options.historyRecordEditableOnly) {
+      curSig = this.control.getEditableControlSignature()
+      const topSig = this.historyManager.getTopUndoSignature()
+      if (topSig !== null && topSig === curSig) {
+        return
+      }
+    }
     const positionContext = this.position.getPositionContext()
-    const oldElementList = getSlimCloneElementList(this.elementList)
+    // 只有连续的正向编辑才允许共享上一份快照；缩放、级联回写等
+    // 非历史渲染会使该衔接失效，下一次记录必须重新捕获全文
+    const snapshotRange = this.activeHistoryRange ? dirtyRange : undefined
+    const oldElementList = this.mainHistorySnapshot.capture(
+      this.elementList,
+      snapshotRange
+    )
     const oldHeaderElementList = getSlimCloneElementList(
       this.header.getElementList()
     )
@@ -4381,25 +4875,40 @@ export class Draw {
     const pageNo = this.pageNo
     const oldPositionContext = deepClone(positionContext)
     const zone = this.zone.getZone()
-    // 需求：仅记录可编辑占位符的变化。
-    // 当 historyRecordEditableOnly 开启时，若本次内容与上一检查点的
-    // 「可编辑占位符签名」一致，则跳过入栈（不可编辑占位符改动不影响撤销/重做）。
-    // 空栈（首次基线）始终入栈，保证撤销不会越过初始状态。
-    let curSig: string | null = null
-    if (this.options.historyRecordEditableOnly) {
-      curSig = this.control.getEditableControlSignature()
-      const topSig = this.historyManager.getTopUndoSignature()
-      if (topSig !== null && topSig === curSig) {
-        return
-      }
-    }
-    this.historyManager.execute(() => {
+    this.activeHistoryRange = dirtyRange
+    this.historyManager.execute((direction: HistoryDirection) => {
+      // 撤销/重做后当前快照可能来自另一个历史分支，后续分支编辑
+      // 必须重新建立全文快照，不能沿用被废弃分支的局部副本
+      this.mainHistorySnapshot.reset()
+      // 撤销使用当前较新状态的正向区间，重做使用目标状态自身保存的区间
+      const forwardRange =
+        direction === 'undo' ? this.activeHistoryRange : dirtyRange
+      const restored = restoreHistoryElementList(
+        this.elementList,
+        oldElementList,
+        forwardRange,
+        direction
+      )
       this.zone.setZone(zone)
       this.setPageNo(pageNo)
       this.position.setPositionContext(deepClone(oldPositionContext))
       this.header.setElementList(deepClone(oldHeaderElementList))
       this.footer.setElementList(deepClone(oldFooterElementList))
-      this.elementList = deepClone(oldElementList)
+      this.elementList = restored.elementList
+      if (
+        restored.deleteCount !== undefined &&
+        restored.insertCount !== undefined
+      ) {
+        this.incrementalRowComputer.markRangeDirty(
+          this.elementList,
+          forwardRange!.startIndex,
+          restored.deleteCount,
+          restored.insertCount
+        )
+      } else {
+        this.incrementalRowComputer.markFullDirty()
+      }
+      this.activeHistoryRange = dirtyRange
       this.range.replaceRange(deepClone(oldRange))
       this.render({
         curIndex,
@@ -4410,6 +4919,7 @@ export class Draw {
   }
 
   public destroy() {
+    this.pageLayout.destroy()
     this.container.remove()
     this.globalEvent.removeEvent()
     this.scrollObserver.removeEvent()
@@ -4418,7 +4928,7 @@ export class Draw {
     this.magnifier.destroy()
     this.accessibility.destroy()
     this.ruler.dispose()
-    this.lazyRenderIntersectionObserver?.disconnect()
+    this.backend.destroy()
   }
 
   public clearSideEffect() {
@@ -4426,6 +4936,10 @@ export class Draw {
     this.getPreviewer().clearResizer()
     // 表格工具组件
     this.getTableTool().dispose()
+    // 区域工具组件
+    this.getAreaTool().dispose()
+    // 文本框工具组件
+    this.textBoxTool.dispose()
     // 超链接弹窗
     this.getHyperlinkParticle().clearHyperlinkPopup()
     // 悬浮提示弹窗

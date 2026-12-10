@@ -99,7 +99,7 @@ export function getCaptionSpacing(caption: IImageCaption): {
   paddingRight: number
 } {
   return {
-    marginTop: caption.marginTop ?? caption.marginY ?? 0,
+    marginTop: caption.marginTop ?? caption.marginY ?? caption.top ?? 0,
     marginBottom: caption.marginBottom ?? caption.marginY ?? 0,
     paddingLeft: caption.paddingLeft ?? caption.paddingX ?? 0,
     paddingRight: caption.paddingRight ?? caption.paddingX ?? 0

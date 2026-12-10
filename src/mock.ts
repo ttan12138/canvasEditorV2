@@ -1,4 +1,5 @@
 import {
+  BackendType,
   ControlType,
   ElementType,
   IEditorOption,
@@ -747,6 +748,7 @@ export const commentList: IComment[] = [
 
 export const options: IEditorOption = {
   margins: [50, 60, 50, 60],
+  backend: BackendType.CANVAS,
   // 行级增量行计算（实验性，大文档打字提速）
   lab: {
     incrementalCompute: true

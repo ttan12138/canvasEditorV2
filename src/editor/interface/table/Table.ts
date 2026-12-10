@@ -1,3 +1,4 @@
+import { TableDisplay } from '../../dataset/enum/table/Table'
 import { IPadding } from '../Common'
 
 export interface ITableOption {
@@ -19,4 +20,11 @@ export interface ITableOption {
    *  默认 8，与 defaultBasicRowMarginHeight * defaultRowMargin 等价，即沿用原行距。
    *  设为 0 可去除表格底部多余空白；单个表格可用 element.blockMargin 单独覆盖。 */
   blockMargin?: number
+}
+
+export interface IInsertTableOption {
+  // 排版方式：缺省为独占行（与原有行为一致）
+  tableDisplay?: TableDisplay
+  // 表格宽度：非独占行且未指定时取上下文宽度的一半
+  width?: number
 }

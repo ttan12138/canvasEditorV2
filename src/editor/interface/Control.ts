@@ -1,4 +1,8 @@
-import { FlexDirection, LocationPosition } from '../dataset/enum/Common'
+import {
+  CheckboxMarkType,
+  FlexDirection,
+  LocationPosition
+} from '../dataset/enum/Common'
 import {
   ControlType,
   ControlIndentation,
@@ -9,6 +13,7 @@ import { MoveDirection } from '../dataset/enum/Observer'
 import { RowFlex } from '../dataset/enum/Row'
 import { IDrawOption } from './Draw'
 import { IElement, IImageCaption } from './Element'
+import { ITextDecoration } from './Text'
 import { IPositionContext } from './Position'
 import { IRange } from './Range'
 import { IRow, IRowElement } from './Row'
@@ -24,6 +29,9 @@ export interface IImageCountConfig {
   /** 指定高度（缺省由宽高比自适应） */
   height?: number
 }
+export type RuleContextValue = string | number | boolean | null
+
+export type RuleContext = Record<string, RuleContextValue>
 
 export interface IValueSet {
   value: string
@@ -46,6 +54,7 @@ export interface IControlCheckbox {
   max?: number
   flexDirection: FlexDirection
   valueSets: IValueSet[]
+  markType?: CheckboxMarkType
 }
 
 export interface IControlRadio {
@@ -84,16 +93,28 @@ export interface IControlRule {
   required?: boolean // 必填（校验时使用，可被级联动态控制）
 }
 
+export interface IControlEffect {
+  hide?: boolean
+  required?: boolean
+  disabled?: boolean
+  deletable?: boolean
+}
+
+export interface IControlConditionRule {
+  expression: string
+  effects: IControlEffect
+  elseEffects?: IControlEffect
+}
+
 export interface IControlBasic {
   type: ControlType
   value: IElement[] | null
-  placeholder?: string
+  placeholder?: string | IElement[]
   conceptId?: string
   groupId?: string
   prefix?: string
   postfix?: string
   minWidth?: number
-  underline?: boolean
   border?: boolean
   extension?: unknown
   indentation?: ControlIndentation
@@ -101,6 +122,7 @@ export interface IControlBasic {
   preText?: string
   postText?: string
   cascade?: IControlCascadeRule[]
+  rules?: IControlConditionRule[]
   validation?: IControlValidation
   compute?: string // 计算表达式：结果自动回写本控件值（如 BMI）
   // 控件级背景色（优先级高于全局 control 配置同名属性）
@@ -142,7 +164,9 @@ export interface IControlStyle {
   bold?: boolean
   highlight?: string
   italic?: boolean
+  underline?: boolean
   strikeout?: boolean
+  textDecoration?: ITextDecoration
 }
 
 /** 占位符样式同步支持的样式维度 */
@@ -269,7 +293,7 @@ export interface ISetControlExtensionOption {
 /** 需求 3：返回带 placeholder 的文本控件值 */
 export interface IControlPlaceholderValue {
   /** 占位符（即 placeholder）作为 name */
-  name: string
+  name: string | IElement[]
   /** 当前值（无值为 null） */
   value: string | null
   /** 所在区 */
@@ -380,12 +404,7 @@ export interface ICascadeAction {
   conceptId?: string // 目标控件/标题 conceptId（可多个，批量控制）
   // 与 controlId 可同时配置，合并命中全部应用
   targetType?: CascadeTargetType // conceptId 消歧用，缺省自动探测：先控件后标题
-  effects: {
-    hide?: boolean
-    required?: boolean
-    disabled?: boolean
-    deletable?: boolean
-  }
+  effects: IControlEffect
 }
 
 export interface IControlCascadeRule {

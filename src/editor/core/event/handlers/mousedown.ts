@@ -1,5 +1,5 @@
 import { ImageDisplay } from '../../../dataset/enum/Common'
-import { EditorMode } from '../../../dataset/enum/Editor'
+import { EditorMode, EditorZone } from '../../../dataset/enum/Editor'
 import { ElementType } from '../../../dataset/enum/Element'
 import { MouseEventButton } from '../../../dataset/enum/Event'
 import { ControlComponent } from '../../../dataset/enum/Control'
@@ -11,6 +11,7 @@ import { CheckboxControl } from '../../draw/control/checkbox/CheckboxControl'
 import { RadioControl } from '../../draw/control/radio/RadioControl'
 import { CanvasEvent } from '../CanvasEvent'
 import { setupControlImageSortDrag } from './controlImageDrag'
+import { getPagePointer } from '../pagePointer'
 import { IElement } from '../../../interface/Element'
 import type { ITd } from '../../../interface/table/Td'
 import { Draw } from '../../draw/Draw'
@@ -67,9 +68,42 @@ export function hitRadio(element: IElement, draw: Draw) {
 
 export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
+  const pointer = getPagePointer(evt, draw.getPageContainer())
+  if (!pointer) return
   let isReadonly = draw.isReadonly()
   const rangeManager = draw.getRange()
   const position = draw.getPosition()
+  if (evt.button === MouseEventButton.LEFT && !isReadonly) {
+    const block = draw
+      .getParagraphDragParticle()
+      .getHitParagraph(pointer.x, pointer.y, pointer.pageNo)
+    if (block) {
+      pointer.page.style.cursor = 'grabbing'
+      draw.setPageNo(pointer.pageNo)
+      draw.getZone().setZone(EditorZone.MAIN)
+      const elementList = draw.getOriginalMainElementList()
+      const endIndex = Math.min(block.endIndex, elementList.length - 1)
+      rangeManager.setRange(block.startIndex, endIndex)
+      position.setPositionContext({
+        isTable: false,
+        index: block.startIndex
+      })
+      position.setCursorPosition(
+        position.getOriginalMainPositionList()[block.startIndex]
+      )
+      host.isAllowSelection = false
+      if (!draw.isDisabled()) {
+        setRangeCache(host)
+        host.paragraphDrag = block
+      }
+      draw.render({
+        isCompute: false,
+        isSubmitHistory: false,
+        isSetCursor: false
+      })
+      return
+    }
+  }
   // 存在选区时忽略右键点击
   const range = rangeManager.getRange()
   // 需求 2.1：任何新点击默认清除单元格级选中（命中热区时重新设置）
@@ -83,12 +117,11 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   // 是否是选区拖拽
   if (!host.isAllowDrag) {
     // 表单模式允许从静态单元格发起拖拽：目标可编辑时按复制处理
-    const canStartDrag =
-      !isReadonly || draw.getMode() === EditorMode.FORM
+    const canStartDrag = !isReadonly || draw.getMode() === EditorMode.FORM
     if (canStartDrag && range.startIndex !== range.endIndex) {
       const isPointInRange = rangeManager.getIsPointInRange(
-        evt.offsetX,
-        evt.offsetY
+        pointer.x,
+        pointer.y
       )
       if (isPointInRange) {
         setRangeCache(host)
@@ -96,18 +129,13 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
       }
     }
   }
-  const target = evt.target as HTMLDivElement
-  const pageIndex = target.dataset.index
-  // 设置pageNo
-  if (pageIndex) {
-    draw.setPageNo(Number(pageIndex))
-  }
+  draw.setPageNo(pointer.pageNo)
   host.isAllowSelection = true
   // 缓存旧上下文信息
   const oldPositionContext = deepClone(position.getPositionContext())
   const positionResult = position.adjustPositionContext({
-    x: evt.offsetX,
-    y: evt.offsetY
+    x: pointer.x,
+    y: pointer.y
   })
   if (!positionResult) return
   const {
@@ -118,23 +146,35 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
     isImage,
     isLabel,
     isTable,
+    isFootnote,
+    footnoteValueIndex,
+    isTextBox,
+    isTextBoxObject,
+    textBoxValueIndex,
     tableId,
     trIndex,
     tdIndex,
     tablePath,
     tdValueIndex,
-    hitLineStartIndex
+    hitLineStartIndex,
+    bidiAffinity
   } = positionResult
+  let curIndex = isTextBox
+    ? textBoxValueIndex!
+    : isFootnote
+      ? footnoteValueIndex!
+      : isTable
+        ? tdValueIndex!
+        : index
   // 记录选区开始位置
   host.mouseDownStartPosition = {
     ...positionResult,
-    index: isTable ? tdValueIndex! : index,
-    x: evt.offsetX,
-    y: evt.offsetY
+    index: curIndex,
+    x: pointer.x,
+    y: pointer.y
   }
   const elementList = draw.getElementList()
   const positionList = position.getPositionList()
-  let curIndex = isTable ? tdValueIndex! : index
   let curElement = elementList[curIndex]
   // 需求 8.4 / 8.4.2：解析「最外层」表格单元格。
   // 点击子表占位符网格时，getTd() 会落在内层子表 td（无 hasChild），
@@ -362,7 +402,23 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
         rangeManager.getRange()
       if (~oldStartIndex) {
         const newPositionContext = position.getPositionContext()
-        if (newPositionContext.tdId === oldPositionContext.tdId) {
+        const isFootnoteContext =
+          newPositionContext.isFootnote || oldPositionContext.isFootnote
+        // 正文、文本框、脚注及各自之间的数据下标不共享，仅同上下文可扩选
+        const isTextBoxContext = !!(
+          newPositionContext.isTextBox || oldPositionContext.isTextBox
+        )
+        const isFootnoteSameContext =
+          newPositionContext.footnoteId === oldPositionContext.footnoteId &&
+          !!newPositionContext.isFootnote === !!oldPositionContext.isFootnote
+        const isSameContext = isTextBoxContext
+          ? !!newPositionContext.isTextBox &&
+            !!oldPositionContext.isTextBox &&
+            newPositionContext.index === oldPositionContext.index
+          : isFootnoteContext
+            ? isFootnoteSameContext
+            : newPositionContext.tdId === oldPositionContext.tdId
+        if (isSameContext) {
           // 沿用原选区锚点：光标在选区结束位置时锚点为结束位置
           const oldCursorIndex = position.getCursorPosition()?.index
           const oldAnchorIndex =
@@ -380,8 +436,10 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
         }
       }
     }
+
     if (!isControlDisabled) {
       rangeManager.setRange(startIndex, endIndex)
+      rangeManager.setBidiAffinity(bidiAffinity)
       const isShiftSelection = startIndex !== endIndex
       position.setCursorPosition(positionList[anchorIndex])
       // 更新只读状态
@@ -510,6 +568,12 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   if (isTable && !isReadonly && draw.getMode() !== EditorMode.FORM) {
     tableTool.render()
   }
+  // 区域工具组件
+  const areaTool = draw.getAreaTool()
+  areaTool.dispose()
+  if (!isReadonly && draw.getMode() !== EditorMode.FORM) {
+    areaTool.render()
+  }
   // 超链接
   const hyperlinkParticle = draw.getHyperlinkParticle()
   hyperlinkParticle.clearHyperlinkPopup()
@@ -544,5 +608,10 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   dateParticle.clearDatePicker()
   if (curElement.type === ElementType.DATE && !isReadonly) {
     dateParticle.renderDatePicker(curElement, positionList[curIndex])
+  }
+  // 选中文本框后可直接拖动，拖动期间不触发画布选区
+  if (isTextBoxObject && !isReadonly) {
+    host.isAllowSelection = false
+    draw.getTextBoxTool().startMove(evt)
   }
 }

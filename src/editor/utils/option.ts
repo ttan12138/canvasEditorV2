@@ -1,4 +1,5 @@
 import { defaultBackground } from '../dataset/constant/Background'
+import { TextDirection } from '../dataset/enum/TextDirection'
 import { defaultCheckboxOption } from '../dataset/constant/Checkbox'
 import { LETTER_CLASS } from '../dataset/constant/Common'
 import { defaultControlOption } from '../dataset/constant/Control'
@@ -62,7 +63,9 @@ import { ILineNumberOption } from '../interface/LineNumber'
 import { IPageBorderOption } from '../interface/PageBorder'
 import { defaultPageBorderOption } from '../dataset/constant/PageBorder'
 import {
+  BackendType,
   EditorMode,
+  PageLayout,
   PageMode,
   PaperDirection,
   RenderMode,
@@ -70,7 +73,12 @@ import {
 } from '../dataset/enum/Editor'
 import { defaultBadgeOption } from '../dataset/constant/Badge'
 import { IBadgeOption } from '../interface/Badge'
-import { defaultModeRuleOption, defaultAnnotationOption, defaultFocusPlaceholderOption, defaultPlaceholderStyleSync } from '../dataset/constant/Editor'
+import {
+  defaultModeRuleOption,
+  defaultAnnotationOption,
+  defaultFocusPlaceholderOption,
+  defaultPlaceholderStyleSync
+} from '../dataset/constant/Editor'
 import { IGraffitiOption } from '../interface/Graffiti'
 import { defaultGraffitiOption } from '../dataset/constant/Graffiti'
 import { IWhiteSpaceOption } from '../interface/WhiteSpace'
@@ -79,6 +87,10 @@ import { defaultTraceOption } from '../dataset/constant/Trace'
 import { defaultRulerOption } from '../dataset/constant/Ruler'
 import { defaultSpellcheckOption } from '../dataset/constant/Spellcheck'
 import type { ISpellcheckOption } from '../interface/Spellcheck'
+import type { IParagraphDragOption } from '../interface/ParagraphDrag'
+import { defaultParagraphDragOption } from '../dataset/constant/ParagraphDrag'
+import { IFootnoteOption } from '../interface/Footnote'
+import { defaultFootnoteOption } from '../dataset/constant/Footnote'
 
 export function mergeOption(
   options: IEditorOption = {}
@@ -215,6 +227,15 @@ export function mergeOption(
     ...defaultSpellcheckOption,
     ...options.spellcheck
   }
+  const paragraphDragOptions: Required<IParagraphDragOption> = {
+    ...defaultParagraphDragOption,
+    ...options.paragraphDrag
+  }
+  const footnoteOptions: Required<IFootnoteOption> = {
+    ...defaultFootnoteOption,
+    ...options.footnote
+  }
+  const ruleContext = { ...options.ruleContext }
   const modeRuleOption: DeepRequired<IModeRule> = {
     print: {
       ...defaultModeRuleOption.print,
@@ -250,6 +271,7 @@ export function mergeOption(
     defaultRowMargin: 1,
     defaultBasicRowMarginHeight: 8,
     defaultTabWidth: 32,
+    defaultDirection: TextDirection.LTR,
     width: 794,
     height: 1123,
     scale: 1,
@@ -270,13 +292,17 @@ export function mergeOption(
     marginIndicatorColor: '#BABABA',
     margins: [50, 60, 50, 60],
     pageMode: PageMode.PAGING,
+    pageLayout: PageLayout.SINGLE,
     renderMode: RenderMode.SPEED,
+    backend: BackendType.CANVAS,
     defaultHyperlinkColor: '#0000FF',
     paperDirection: PaperDirection.VERTICAL,
     inactiveAlpha: 0.6,
     historyMaxRecordCount: 100,
     historyRecordEditableOnly: false,
     wordBreak: WordBreak.BREAK_WORD,
+    hangPunctuation: false,
+    incrementalCompute: true,
     printPixelRatio: 3,
     maskMargin: [0, 0, 0, 0],
     letterClass: [LETTER_CLASS.ENGLISH],
@@ -287,6 +313,7 @@ export function mergeOption(
     // 正文渲染缩放比例：百分比输入，实际记录比例值（缺省 1 = 100%）
     bodyRenderScale: 1,
     ...options,
+    ruleContext,
     lab: labOptions,
     table: tableOptions,
     header: headerOptions,
@@ -326,6 +353,8 @@ export function mergeOption(
     placeholderStyleSync:
       options.placeholderStyleSync ?? defaultPlaceholderStyleSync,
     defaultPlaceholderKeys:
-      options.defaultPlaceholderKeys ?? defaultPlaceholderKeyGroups
+      options.defaultPlaceholderKeys ?? defaultPlaceholderKeyGroups,
+    paragraphDrag: paragraphDragOptions,
+    footnote: footnoteOptions
   }
 }

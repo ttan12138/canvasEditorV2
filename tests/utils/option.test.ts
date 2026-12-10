@@ -40,4 +40,13 @@ describe('utils/option mergeOption', () => {
     const option = mergeOption({ width: 500 } as any)
     expect(option.width).toBe(500)
   })
+
+  it('paragraphDrag 默认关闭且可覆盖配置', () => {
+    expect(mergeOption().paragraphDrag.disabled).toBe(true)
+    const options = mergeOption({
+      paragraphDrag: { disabled: false, color: '#00FF00' }
+    })
+    expect(options.paragraphDrag.disabled).toBe(false)
+    expect(options.paragraphDrag.color).toBe('#00FF00')
+  })
 })

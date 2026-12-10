@@ -1,5 +1,6 @@
 import {
   EditorMode,
+  PageLayout,
   PageMode,
   PaperDirection,
   RenderMode,
@@ -10,7 +11,7 @@ import type { IConditionBlock } from './Condition'
 import { IBackgroundOption } from './Background'
 import { ICheckboxOption } from './Checkbox'
 import { IRadioOption } from './Radio'
-import { IControlOption } from './Control'
+import { IControlOption, RuleContext } from './Control'
 import { ICursorOption } from './Cursor'
 import { IFooter } from './Footer'
 import { IGroup } from './Group'
@@ -41,12 +42,18 @@ import { ITraceOption } from './Trace'
 import { IRulerOption } from './Ruler'
 import { IHintOption } from './Hint'
 import type { ISpellcheckOption } from './Spellcheck'
+import { IParagraphDragOption } from './ParagraphDrag'
+import { IFootnoteOption } from './Footnote'
+import { BackendType } from '../dataset/enum/Editor'
+import { TextDirection } from '../dataset/enum/TextDirection'
 
 export interface ILabOption {
   /**
    * 行级增量行计算：编辑时仅从受影响行断点续算，区间外行复用。
    * 复杂结构（表格/控件/浮动图/分栏/minWidth 控件占位等）自动退化全量。
    * 默认：false
+   * @deprecated 自 1.1.0 起不再生效，请使用
+   * IEditorOption.incrementalCompute，后续版本移除。
    */
   incrementalCompute?: boolean
 }
@@ -123,6 +130,8 @@ export interface IEditorOption {
   defaultBasicRowMarginHeight?: number
   defaultRowMargin?: number
   defaultTabWidth?: number
+  // 默认正文方向。未显式设置 rtl/auto 时沿用原有 LTR 排版快路径
+  defaultDirection?: TextDirection
   width?: number
   height?: number
   scale?: number
@@ -144,7 +153,10 @@ export interface IEditorOption {
   marginIndicatorColor?: string
   margins?: IMargin
   pageMode?: PageMode
+  // 页面视图布局：单页或按可用宽度自动排列多页。默认：单页
+  pageLayout?: PageLayout
   renderMode?: RenderMode
+  backend?: BackendType
   defaultHyperlinkColor?: string
   paperDirection?: PaperDirection
   inactiveAlpha?: number
@@ -169,6 +181,9 @@ export interface IEditorOption {
   focusPlaceholder?: IFocusPlaceholderOption
   /** 控件/条件配置弹窗快捷选择使用的默认占位符分组 */
   defaultPlaceholderKeys?: IDefaultPlaceholderKeyGroup[]
+  hangPunctuation?: boolean
+  // 行级增量行计算。默认：true；false 使用全量计算
+  incrementalCompute?: boolean
   // 实验性功能（逐项默认关闭，未来可能调整或移除）
   lab?: ILabOption
   table?: ITableOption
@@ -177,6 +192,8 @@ export interface IEditorOption {
   pageNumber?: IPageNumber
   watermark?: IWatermark
   control?: IControlOption
+  // 控件自身规则上下文：初始化时注入，后续由 executeUpdateRuleContext 更新
+  ruleContext?: RuleContext
   checkbox?: ICheckboxOption
   radio?: IRadioOption
   cursor?: ICursorOption
@@ -207,6 +224,8 @@ export interface IEditorOption {
   placeholderStyleSync?: IPlaceholderStyleSyncRule[]
   /** 需求：正文渲染缩放比例（百分比输入，实际记录比例值，如输入 80 记为 0.8；缺省 1 = 100%） */
   bodyRenderScale?: number
+  paragraphDrag?: IParagraphDragOption
+  footnote?: IFootnoteOption
 }
 
 export interface IEditorResult {
@@ -233,6 +252,7 @@ export type IUpdateOption = Omit<
   | 'scale'
   | 'pageGap'
   | 'pageMode'
+  | 'pageLayout'
   | 'paperDirection'
   | 'historyMaxRecordCount'
   | 'scrollContainerSelector'

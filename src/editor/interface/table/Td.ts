@@ -50,6 +50,8 @@ export interface ITd {
   positionElementIndexList?: number[]
   verticalAlign?: VerticalAlign
   backgroundColor?: string
+  borderColor?: string
+  borderWidth?: number
   borderTypes?: TdBorder[]
   /** 单元格级虚线边框；表格级虚线通过 element.borderType 表达 */
   borderDash?: boolean

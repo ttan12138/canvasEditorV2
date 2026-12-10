@@ -1,12 +1,15 @@
 import { ImageDisplay } from '../dataset/enum/Common'
 import { ControlComponent } from '../dataset/enum/Control'
 import { PaperDirection } from '../dataset/enum/Editor'
+import { TextDirection } from '../dataset/enum/TextDirection'
 import { ElementType } from '../dataset/enum/Element'
 import { TraceType } from '../dataset/enum/Trace'
 import { ListStyle, ListType } from '../dataset/enum/List'
 import { RowFlex } from '../dataset/enum/Row'
+import { TabStopLeader, TabStopType } from '../dataset/enum/TabStop'
 import { TitleLevel } from '../dataset/enum/Title'
-import { TableBorder } from '../dataset/enum/table/Table'
+import { VerticalAlign } from '../dataset/enum/VerticalAlign'
+import { TableBorder, TableDisplay } from '../dataset/enum/table/Table'
 import { IArea } from './Area'
 import { IBlock } from './Block'
 import { ICheckbox } from './Checkbox'
@@ -48,6 +51,7 @@ export interface IElementStyle {
   italic?: boolean
   underline?: boolean
   strikeout?: boolean
+  direction?: TextDirection
   rowFlex?: RowFlex
   rowMargin?: number
   /** 表格作为块元素时，与后续内容之间的垂直间距（px，未缩放）。
@@ -56,10 +60,24 @@ export interface IElementStyle {
   blockMargin?: number
   spacingBefore?: number
   spacingAfter?: number
+  indentLeft?: number
+  indentRight?: number
+  // 首行相对左缩进的额外偏移，负数为悬挂缩进
+  indentFirstLine?: number
+  // 段落制表位（距版心左缘，随段内元素存储）
+  tabStops?: ITabStop[]
   level?: TitleLevel
   title?: ITitle
   letterSpacing?: number
   textDecoration?: ITextDecoration
+}
+
+export interface ITabStop {
+  // 距版心左缘的距离
+  position: number
+  type: TabStopType
+  // TAB 推进空隙的填充样式
+  leader?: TabStopLeader
 }
 
 export interface IElementRule {
@@ -107,6 +125,9 @@ export interface ITableAttr {
    *  子表格可借此拥有独立于文档全局选项的内边距。 */
   tdPadding?: IPadding
   translateX?: number
+  tableDisplay?: TableDisplay
+  // 非独占行时同行内容相对表格的垂直对齐（默认顶端）
+  verticalAlign?: VerticalAlign
 }
 
 export interface ITableRule {
@@ -197,6 +218,7 @@ export interface IImageCaption {
   borderColor?: string
   borderWidth?: number
   borderStyle?: string
+  top?: number // upstream/main 兼容字段：题注与图片的上间隙
   marginTop?: number // 上外边距：题注盒与上方图片的间隙
   marginBottom?: number // 下外边距：题注盒与下方内容的间隙
   paddingLeft?: number // 左内边距：题注文字距盒左边
@@ -218,6 +240,7 @@ export interface IImgCaptionOption {
   color?: string
   font?: string
   size?: number
+  top?: number
 }
 
 export interface IListOption {
@@ -232,6 +255,8 @@ export interface IImageBasic {
     pageNo?: number
   }
   imgCrop?: IImageCrop
+  // 顺时针旋转角度（度）
+  imgRotation?: number
   imgCaption?: IImageCaption
   // 需求 5.3：图片四向内边距 [上, 右, 下, 左]（或二元组 [左, 右]），绘制/布局时四面内缩
   padding?: IPadding
@@ -274,6 +299,24 @@ export interface IPageBreakElement {
   paperDirection?: PaperDirection
 }
 
+export interface IFootnoteElement {
+  footnoteId?: string
+}
+
+export interface ITextBoxAttr {
+  // 相对锚点所在页左上角的坐标（未缩放单位）
+  x?: number
+  y?: number
+  padding?: IPadding
+  borderColor?: string
+  borderWidth?: number
+  backgroundColor?: string
+}
+
+export interface ITextBoxElement {
+  textBox?: ITextBoxAttr
+}
+
 export type IElement = IElementBasic &
   IElementStyle &
   IElementRule &
@@ -294,7 +337,9 @@ export type IElement = IElementBasic &
   IListElement &
   IAreaElement &
   ILabelElement &
-  IPageBreakElement
+  IPageBreakElement &
+  IFootnoteElement &
+  ITextBoxElement
 
 export interface IElementMetrics {
   width: number
@@ -315,6 +360,7 @@ export interface IElementPosition {
   metrics: IElementMetrics
   isFirstLetter: boolean
   isLastLetter: boolean
+  bidiLevel?: number
   columnIndex?: number
   tableFragment?: ITableRowFragment // 表格跨页渲染片段信息
   coordinate: {

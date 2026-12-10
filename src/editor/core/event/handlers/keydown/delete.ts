@@ -126,9 +126,21 @@ export function del(evt: KeyboardEvent, host: CanvasEvent) {
     const { index } = cursorPosition
     // 命中图片直接删除
     const positionContext = position.getPositionContext()
+    if (
+      isCollapsed &&
+      (positionContext.isFootnote || positionContext.isTextBox) &&
+      index >= position.getPositionList().length - 1
+    ) {
+      return
+    }
     if (positionContext.isDirectHit && positionContext.isImage) {
       draw.deleteElementList(elementList, index, 1)
       curIndex = index - 1
+    } else if (isCollapsed && positionContext.isTextBoxObject) {
+      // 选中文本框时直接删除整个文本框
+      draw.deleteElementList(elementList, index, 1)
+      curIndex = Math.max(index - 1, 0)
+      position.setPositionContext({ isTable: false, index: curIndex })
     } else {
       const isCollapsed = rangeManager.getIsCollapsed()
       if (!isCollapsed) {

@@ -7,6 +7,20 @@ export function mouseleave(evt: MouseEvent, host: CanvasEvent) {
   draw.getTraceParticle().clearTracePopup()
   // 鼠标离开页面时恢复默认光标
   resetCellSelectCursor(draw)
+  const paragraphDragParticle = draw.getParagraphDragParticle()
+  if (!host.isAllowDrag && paragraphDragParticle.isEnabled()) {
+    if (paragraphDragParticle.clearHover()) {
+      draw.render({
+        isCompute: false,
+        isSubmitHistory: false,
+        isSetCursor: false
+      })
+    }
+    const cursor = draw.getPainterStyle() ? 'copy' : 'text'
+    draw.getPageList().forEach(page => {
+      page.style.cursor = cursor
+    })
+  }
   // 鼠标移出页面时选区禁用
   if (!draw.getOptions().pageOuterSelectionDisable) return
   // 是否还在canvas内部

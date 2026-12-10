@@ -10,6 +10,7 @@ import {
 } from '../../../../utils/element'
 import { isApple } from '../../../../utils/ua'
 import { CanvasEvent } from '../../CanvasEvent'
+import { moveVisualCaret } from './visual'
 
 export function right(evt: KeyboardEvent, host: CanvasEvent) {
   const draw = host.getDraw()
@@ -22,10 +23,19 @@ export function right(evt: KeyboardEvent, host: CanvasEvent) {
   const position = draw.getPosition()
   const cursorPosition = position.getCursorPosition()
   if (!cursorPosition) return
+  if (cursorPosition.bidiLevel !== undefined && moveVisualCaret(evt, host, 1)) {
+    return
+  }
   const { index } = cursorPosition
   const positionList = position.getPositionList()
   const positionContext = position.getPositionContext()
-  if (index > positionList.length - 1 && !positionContext.isTable) return
+  if (
+    (index > positionList.length - 1 && !positionContext.isTable) ||
+    ((positionContext.isFootnote || positionContext.isTextBox) &&
+      index >= positionList.length - 1)
+  ) {
+    return
+  }
   const rangeManager = draw.getRange()
   const { startIndex, endIndex } = rangeManager.getRange()
   const isCollapsed = rangeManager.getIsCollapsed()
@@ -196,8 +206,10 @@ export function right(evt: KeyboardEvent, host: CanvasEvent) {
       const nextPosition = positionList[anchorStartIndex + 1]
       const element = elementList[anchorStartIndex]
       const nextElement = elementList[anchorStartIndex + 1]
+      // 表格整体作为单位换行时不定位到表格所在行首，保持光标在行尾
       if (
         nextPosition.value !== ZERO &&
+        nextElement.type !== ElementType.TABLE &&
         !getIsBlockElement(nextElement) &&
         element.listId === nextElement.listId
       ) {

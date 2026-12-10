@@ -23,6 +23,8 @@ export interface IContextMenuContext {
   /** 当前选中单元格均已设置的边框/斜线；未选中单元格时为 null */
   tdBorderTypes?: TdBorder[] | null
   tdSlashTypes?: TdSlash[] | null
+  // 光标在文本框内容内或文本框被选中
+  isInTextBox: boolean
   isCrossRowCol: boolean
   zone: EditorZone
   /** 需求 4.2/12：图片控件右键删除开关（控件级 imageCanDelete，由上下文注入） */

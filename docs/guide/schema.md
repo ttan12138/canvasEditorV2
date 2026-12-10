@@ -19,7 +19,8 @@ interface IElement {
     LATEX = 'latex',
     TAB = 'tab',
     DATE = 'date',
-    BLOCK = 'block'
+    BLOCK = 'block',
+    TEXT_BOX = 'textBox'
   };
   value: string;
   valueList?: IElement[]; // 复合元素（超链接、标题、列表等）使用
@@ -38,16 +39,37 @@ interface IElement {
   italic?: boolean;
   underline?: boolean;
   strikeout?: boolean;
+  // 文字方向：从左到右、从右到左、自动（按首个强方向字符）
+  direction?: {
+    LTR = 'ltr',
+    RTL = 'rtl',
+    AUTO = 'auto'
+  };
   rowFlex?: {
     LEFT = 'left',
     CENTER = 'center',
     RIGHT = 'right',
+    START = 'start',
+    END = 'end',
     ALIGNMENT = 'alignment',
     JUSTIFY = 'justify'
   };
   rowMargin?: number;
   spacingBefore?: number;
   spacingAfter?: number;
+  // 左缩进
+  indentLeft?: number;
+  // 右缩进
+  indentRight?: number;
+  // 首行缩进（负数为悬挂缩进）
+  indentFirstLine?: number;
+  // 段落制表位（距版心左缘）
+  tabStops?: {
+    position: number;
+    type: TabStopType;
+    // 前导符：none | dot | hyphen | underline
+    leader?: TabStopLeader;
+  }[];
   letterSpacing?: number;
   textDecoration?: {
     style?: TextDecorationStyle;
@@ -70,6 +92,8 @@ interface IElement {
       conceptId?: string;
       verticalAlign?: VerticalAlign;
       backgroundColor?: string;
+      borderColor?: string;
+      borderWidth?: number;
       borderTypes?: TdBorder[];
       slashTypes?: TdSlash[];
       value: IElement[];
@@ -85,6 +109,12 @@ interface IElement {
   borderWidth?: number;
   borderExternalWidth?: number;
   tableToolDisabled?: boolean;
+  tableDisplay?: {
+    INLINE = 'inline', // 独占行（默认）：表格前后强制换行
+    BLOCK = 'block' // 非独占行：作为行内盒子参与排版，可与文字同行
+  };
+  // 非独占行时同行内容相对表格的垂直对齐，默认顶端对齐
+  verticalAlign?: VerticalAlign;
   // 超链接
   url?: string;
   // 上下标
@@ -106,6 +136,7 @@ interface IElement {
   // 复选框
   checkbox?: {
     value: boolean | null;
+    markType?: CheckboxMarkType;
   };
   // 单选框
   radio?: {
@@ -131,6 +162,7 @@ interface IElement {
     width: number;  // 裁剪宽度
     height: number; // 裁剪高度
   }
+  imgRotation?: number; // 顺时针旋转角度（度），行内图片按旋转外接框占位
   imgCaption?: {
     value: string;  // 题注内容，支持{imageNo}占位符
     color?: string; // 题注字体颜色
@@ -173,11 +205,13 @@ interface IElement {
   area?: {
     extension?: unknown;
     top?: number;
+    minHeight?: number;
     hide?: boolean;
     borderColor?: string;
     backgroundColor?: string;
     mode?: AreaMode;
     deletable?: boolean;
+    resizable?: boolean;
     placeholder?: IPlaceholder;
   };
   // 标签
@@ -187,6 +221,15 @@ interface IElement {
     backgroundColor?: string;
     borderRadius?: number;
     padding?: IPadding;
+  };
+  // 文本框：锚点不占版面，内容存放在 valueList，width/height 为文本框尺寸
+  textBox?: {
+    x?: number; // 相对所在页左上角，缺省取锚点位置
+    y?: number;
+    padding?: IPadding;
+    borderColor?: string;
+    borderWidth?: number;
+    backgroundColor?: string; // 默认 #F5F8FF，设为 transparent 透出正文
   };
 }
 ```

@@ -7,7 +7,7 @@ import type {
   IPlaceholderStyleSyncRule,
   IPlaceholderStyleSyncTarget
 } from '../interface/Editor'
-import { visitElementTree } from './element'
+import { getElementListText, visitElementTree } from './element'
 
 export interface IPlaceholderTextStyle {
   font?: string
@@ -157,7 +157,10 @@ export function getPastePlaceholderStyle(
   }
   return {
     controlId,
-    placeholder: anchor.control.placeholder,
+    placeholder:
+      typeof anchor.control.placeholder === 'string'
+        ? anchor.control.placeholder
+        : getElementListText(anchor.control.placeholder),
     style: getPlaceholderTextStyle([...before, ...after])
   }
 }

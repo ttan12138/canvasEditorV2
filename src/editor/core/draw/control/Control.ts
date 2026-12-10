@@ -43,13 +43,14 @@ import {
   isArray,
   isString,
   omitObject,
-  pickObject,
-  splitText
+  pickObject
 } from '../../../utils'
 import {
   formatElementContext,
   formatElementList,
   getControlPlaceholderStyle,
+  getControlPlaceholderElementList,
+  getElementListText,
   getNonHideElementIndex,
   isElementTraceDeleted,
   getOutermostOwner,
@@ -61,6 +62,7 @@ import {
 import { EventBus } from '../../event/eventbus/EventBus'
 import { Listener } from '../../listener/Listener'
 import { RangeManager } from '../../range/RangeManager'
+import type { IRenderContext } from '../../render/model/RenderContext'
 import { Draw } from '../Draw'
 import { CheckboxControl } from './checkbox/CheckboxControl'
 import { RadioControl } from './radio/RadioControl'
@@ -120,13 +122,10 @@ export class Control {
   }
 
   public computeHighlightList() {
-    const highlightList = this.controlSearch.getHighlightList()
-    if (highlightList.length) {
-      this.controlSearch.computeHighlightList()
-    }
+    this.controlSearch.computeHighlightList()
   }
 
-  public renderHighlightList(ctx: CanvasRenderingContext2D, pageNo: number) {
+  public renderHighlightList(ctx: IRenderContext, pageNo: number) {
     const highlightMatchResult = this.controlSearch.getHighlightMatchResult()
     if (highlightMatchResult.length) {
       this.controlSearch.renderHighlightList(ctx, pageNo)
@@ -1191,19 +1190,23 @@ export class Control {
     const control = startElement.control!
     if (!control.placeholder) return
     const placeholderMaxLength = this.options.placeholder.maxLength
-    let placeholderStrList: string[]
+    let placeholderList: any[]
     let placeholderColor = this.controlOptions.placeholderColor
     // 占位符显示长度上限：
     //  -1/不设为不限制；正值为截断；
     //  0 为「强制显示 1 个字符但用背景色渲染」——视觉隐藏，保留锚点，修复聚焦问题
     if (placeholderMaxLength === 0) {
-      const firstPlaceholderChar = splitText(control.placeholder)[0]
-      placeholderStrList = [firstPlaceholderChar || ZERO]
+      const firstPlaceholderChar = getControlPlaceholderElementList(
+        control.placeholder
+      )[0]
+      placeholderList = [firstPlaceholderChar || ZERO]
       placeholderColor = this.options.background.color
     } else if (placeholderMaxLength && placeholderMaxLength > 0) {
-      placeholderStrList = splitText(control.placeholder).slice(0, placeholderMaxLength)
+      placeholderList = getControlPlaceholderElementList(
+        control.placeholder
+      ).slice(0, placeholderMaxLength)
     } else {
-      placeholderStrList = splitText(control.placeholder)
+      placeholderList = getControlPlaceholderElementList(control.placeholder)
     }
     // 优先使用默认控件样式
     const anchorElementStyleAttr = pickObject(startElement, CONTROL_STYLE_ATTR)
@@ -1211,13 +1214,13 @@ export class Control {
       startElement.controlId!,
       elementList
     )
-    for (let p = 0; p < placeholderStrList.length; p++) {
-      const value = placeholderStrList[p]
+    for (let p = 0; p < placeholderList.length; p++) {
+      const placeholderElement = placeholderList[p]
       const newElement: IElement = {
         ...anchorElementStyleAttr,
-        value: value === '\n' ? ZERO : value,
+        ...placeholderElement,
         controlId: startElement.controlId,
-        type: ElementType.CONTROL,
+        type: placeholderElement.type || ElementType.CONTROL,
         control: startElement.control,
         controlComponent: ControlComponent.PLACEHOLDER,
         color: placeholderColor,
@@ -1727,7 +1730,8 @@ export class Control {
             const valueElement = elementList[styleIndex]
             if (
               (valueElement.controlComponent === ControlComponent.VALUE ||
-                valueElement.controlComponent === ControlComponent.PLACEHOLDER) &&
+                valueElement.controlComponent ===
+                  ControlComponent.PLACEHOLDER) &&
               !isElementTraceDeleted(valueElement) &&
               // 批注内容已按 annotation 配置/最后文字样式定好字号，不能被占位符样式覆盖
               !valueElement.annotation
@@ -1808,7 +1812,10 @@ export class Control {
         // 取该控件当前值
         let value: string | null = null
         let j = i
-        while (j < elementList.length && elementList[j].controlId === element.controlId) {
+        while (
+          j < elementList.length &&
+          elementList[j].controlId === element.controlId
+        ) {
           const e = elementList[j]
           if (
             e.controlComponent === ControlComponent.VALUE &&
@@ -1821,7 +1828,12 @@ export class Control {
           }
           j++
         }
-        result.push({ name: placeholder, value: value || null, zone, type })
+        result.push({
+          name: placeholder,
+          value: value || null,
+          zone,
+          type
+        })
         i = j - 1
       }
     }
@@ -1848,7 +1860,11 @@ export class Control {
         }
         const control = element.control
         if (!control?.placeholder) continue
-        if (control.placeholder === placeholder && !foundId) {
+        const current =
+          typeof control.placeholder === 'string'
+            ? control.placeholder
+            : getElementListText(control.placeholder)
+        if (current === placeholder && !foundId) {
           foundId = element.controlId!
         }
       }
@@ -1875,7 +1891,11 @@ export class Control {
         }
         const placeholder = element.control?.placeholder
         if (!placeholder) continue
-        if (!result.includes(placeholder)) result.push(placeholder)
+        const name =
+          typeof placeholder === 'string'
+            ? placeholder
+            : getElementListText(placeholder)
+        if (!result.includes(name)) result.push(name)
       }
     }
     collect(this.draw.getHeaderElementList())
@@ -1896,7 +1916,10 @@ export class Control {
           continue
         }
         if (element.controlId === id && element.control?.placeholder) {
-          placeholder = element.control.placeholder
+          placeholder =
+            typeof element.control.placeholder === 'string'
+              ? element.control.placeholder
+              : getElementListText(element.control.placeholder)
           return
         }
       }
@@ -1922,10 +1945,7 @@ export class Control {
           }
           continue
         }
-        if (
-          element.controlId === id &&
-          element.control?.placeholderStyleRule
-        ) {
+        if (element.controlId === id && element.control?.placeholderStyleRule) {
           rule = element.control.placeholderStyleRule
           return
         }
@@ -1950,7 +1970,11 @@ export class Control {
           }
           continue
         }
-        const placeholder = element.control?.placeholder
+        const rawPlaceholder = element.control?.placeholder
+        const placeholder =
+          typeof rawPlaceholder === 'string'
+            ? rawPlaceholder
+            : getElementListText(rawPlaceholder || [])
         const id = element.controlId
         if (
           id &&
@@ -2067,7 +2091,9 @@ export class Control {
 
   // ============ 需求 4/5：按 placeholder 查找并替换控件值 ============
   /** 解析图片原始宽高比，用于单元格内图片自适应 */
-  private _loadImageSize(src: string): Promise<{ width: number; height: number }> {
+  private _loadImageSize(
+    src: string
+  ): Promise<{ width: number; height: number }> {
     return new Promise(resolve => {
       const img = new Image()
       img.onload = () =>
@@ -2139,7 +2165,10 @@ export class Control {
           matched.push({ controlId: element.controlId!, elementList })
           // 跳过同控件其余元素
           let j = i
-          while (j < elementList.length && elementList[j].controlId === element.controlId)
+          while (
+            j < elementList.length &&
+            elementList[j].controlId === element.controlId
+          )
             j++
           i = j - 1
         }
@@ -2218,11 +2247,7 @@ export class Control {
           // isScaling，按容器实时重算、保持相对比例；显式固定宽高的图片保持
           // isScaling=false，走 element.width*scale 的等比缩放，相对尺寸不变。
           const widthAuto = isInCell && !setW
-          const scaleRatio = isInCell
-            ? count && count > 0
-              ? 1 / count
-              : 1
-            : 1
+          const scaleRatio = isInCell ? (count && count > 0 ? 1 / count : 1) : 1
           elements.push({
             type: ElementType.IMAGE,
             value: src,
@@ -2455,7 +2480,7 @@ export class Control {
     this.controlBorder.recordBorderInfo(x, y, width, height)
   }
 
-  public drawBorder(ctx: CanvasRenderingContext2D) {
+  public drawBorder(ctx: IRenderContext) {
     this.controlBorder.render(ctx)
   }
 

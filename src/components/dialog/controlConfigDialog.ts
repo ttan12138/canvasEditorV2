@@ -3,6 +3,7 @@ import { flattenDefaultPlaceholderKeyGroups } from '../../editor/dataset/constan
 import type { IControl } from '../../editor/interface/Control'
 import type { IImageCaption } from '../../editor/interface/Element'
 import type { IImageCountConfig } from '../../editor/interface/Control'
+import { getElementListText } from '../../editor/utils/element'
 import { Dialog, type IDialogData } from './Dialog'
 
 const CAPTION_FIELDS = [
@@ -53,7 +54,10 @@ export function buildControlDialogData(
       name: 'placeholder',
       required: true,
       placeholder: '请输入占位符，或点击右上角 + 选择',
-      value: existing?.placeholder ?? '',
+      value:
+        typeof existing?.placeholder === 'string'
+          ? existing.placeholder
+          : getElementListText(existing?.placeholder || []),
       keyPickerMode: 'replace',
       options: placeholderOptions,
       currentPlaceholders

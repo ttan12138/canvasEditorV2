@@ -3,10 +3,8 @@ import { ControlComponent } from '../../../dataset/enum/Control'
 import { ElementType } from '../../../dataset/enum/Element'
 import { CanvasEvent } from '../CanvasEvent'
 import { showControlImageDropIndicator } from './controlImageDrag'
-import {
-  resetCellSelectCursor,
-  updateCellSelectCursor
-} from './cellSelectZone'
+import { resetCellSelectCursor, updateCellSelectCursor } from './cellSelectZone'
+import { getPagePointer } from '../pagePointer'
 
 export function mousemove(evt: MouseEvent, host: CanvasEvent) {
   const draw = host.getDraw()
@@ -60,11 +58,15 @@ export function mousemove(evt: MouseEvent, host: CanvasEvent) {
   draw.getTraceParticle().handleMouseMove(evt)
   // 悬浮提示：hover 到配置了 hint 的元素时显示提示浮窗
   draw.getHintParticle().handleMouseMove(evt)
+  const pointer = getPagePointer(evt, draw.getPageContainer())
+  if (!pointer) return
   // 是否是拖拽文字
   if (host.isAllowDrag) {
+    if (host.paragraphDrag) {
+      pointer.page.style.cursor = 'grabbing'
+    }
     // 是否允许拖拽到选区
-    const x = evt.offsetX
-    const y = evt.offsetY
+    const { x, y } = pointer
     const { startIndex, endIndex } = host.cacheRange!
     const positionList = host.cachePositionList!
     for (let p = startIndex + 1; p <= endIndex; p++) {
@@ -98,43 +100,87 @@ export function mousemove(evt: MouseEvent, host: CanvasEvent) {
     host.isAllowDrop = true
     return
   }
+  if (!host.isAllowSelection) {
+    const paragraphDragParticle = draw.getParagraphDragParticle()
+    if (paragraphDragParticle.isEnabled()) {
+      const hover = paragraphDragParticle.updateHover(
+        pointer.x,
+        pointer.y,
+        pointer.pageNo
+      )
+      pointer.page.style.cursor = hover.isHit
+        ? 'grab'
+        : draw.getPainterStyle()
+          ? 'copy'
+          : 'text'
+      if (hover.isChanged) {
+        draw.render({
+          isCompute: false,
+          isSubmitHistory: false,
+          isSetCursor: false
+        })
+      }
+    }
+  }
   if (!host.isAllowSelection || !host.mouseDownStartPosition) {
     updateCellSelectCursor(evt, draw)
     return
   }
   resetCellSelectCursor(draw)
-  const target = evt.target as HTMLDivElement
-  const pageIndex = target.dataset.index
-  // 设置pageNo
-  if (pageIndex) {
-    draw.setPageNo(Number(pageIndex))
-  }
+  draw.setPageNo(pointer.pageNo)
   // 结束位置
   const position = draw.getPosition()
   const positionResult = position.getPositionByXY({
-    x: evt.offsetX,
-    y: evt.offsetY
+    x: pointer.x,
+    y: pointer.y,
+    pageNo: pointer.pageNo
   })
   if (!~positionResult.index) return
   const {
     index,
     isTable,
+    isFootnote,
+    footnoteId,
+    footnoteValueIndex,
+    isTextBox,
+    textBoxId,
+    textBoxValueIndex,
     tdValueIndex,
     tdIndex,
     trIndex,
     tableId,
     trId,
     tdId,
-    tablePath
+    tablePath,
+    bidiAffinity
   } = positionResult
   const {
     index: startIndex,
     isTable: startIsTable,
+    isFootnote: startIsFootnote,
+    footnoteId: startFootnoteId,
+    isTextBox: startIsTextBox,
+    textBoxId: startTextBoxId,
     tdIndex: startTdIndex,
     trIndex: startTrIndex,
     tableId: startTableId
   } = host.mouseDownStartPosition
-  const endIndex = isTable ? tdValueIndex! : index
+  // 正文、文本框、脚注及各自之间的数据下标不共享，禁止跨上下文选区
+  if (
+    !!startIsTextBox !== !!isTextBox ||
+    (isTextBox && startTextBoxId !== textBoxId) ||
+    !!startIsFootnote !== !!isFootnote ||
+    (isFootnote && startFootnoteId !== footnoteId)
+  ) {
+    return
+  }
+  const endIndex = isTextBox
+    ? textBoxValueIndex!
+    : isFootnote
+      ? footnoteValueIndex!
+      : isTable
+        ? tdValueIndex!
+        : index
   // 判断是否是表格跨行/列
   const rangeManager = draw.getRange()
   if (
@@ -184,6 +230,7 @@ export function mousemove(evt: MouseEvent, host: CanvasEvent) {
       return
     }
     rangeManager.setRange(start, end)
+    rangeManager.setBidiAffinity(bidiAffinity)
   }
   // 绘制
   draw.render({

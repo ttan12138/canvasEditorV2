@@ -1,6 +1,8 @@
+import { IElement, IElementPosition } from '../interface/Element'
 import { IColgroup } from '../interface/table/Colgroup'
 import { ITd } from '../interface/table/Td'
 import { ITr } from '../interface/table/Tr'
+import { getIsEmbedTable } from './element'
 
 export function getColgroupWidth(colgroup: IColgroup[]): number {
   return colgroup.reduce((pre, cur) => pre + cur.width, 0)
@@ -133,6 +135,25 @@ export function computeBorderMovableRange(
     return [0, 0]
   }
   return [maxLeft + minWidth, minRight - minWidth]
+}
+// 表格可视顶部相对行顶的偏移：
+// 独占行表格贴行顶；非独占行表格按行内盒子的垂直对齐度量定位
+export function getTableTopOffset(
+  element: IElement | undefined,
+  position: IElementPosition
+): number {
+  return getIsEmbedTable(element)
+    ? position.ascent - position.metrics.boundingBoxAscent
+    : 0
+}
+
+// 表格可视原点（表格内浮动元素等相对坐标的基准）
+export function getTableVisualLeftTop(
+  element: IElement | undefined,
+  position: IElementPosition
+): [number, number] {
+  const [x, y] = position.coordinate.leftTop
+  return [x, y + getTableTopOffset(element, position)]
 }
 
 // 等比例压缩表格列宽至目标宽度内

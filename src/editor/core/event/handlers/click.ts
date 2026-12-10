@@ -4,6 +4,7 @@ import { NUMBER_LIKE_REG } from '../../../dataset/constant/Regular'
 import { ElementType } from '../../../dataset/enum/Element'
 import { IRange } from '../../../interface/Range'
 import { CanvasEvent } from '../CanvasEvent'
+import { getPagePointer } from '../pagePointer'
 
 // 通过分词器获取单词所在选区
 export function getWordRangeBySegmenter(host: CanvasEvent): IRange | null {
@@ -114,10 +115,13 @@ export function getWordRangeByCursor(host: CanvasEvent): IRange | null {
 
 function dblclick(host: CanvasEvent, evt: MouseEvent) {
   const draw = host.getDraw()
+  const pointer = getPagePointer(evt, draw.getPageContainer())
+  if (!pointer) return
   const position = draw.getPosition()
   const positionContext = position.getPositionByXY({
-    x: evt.offsetX,
-    y: evt.offsetY
+    x: pointer.x,
+    y: pointer.y,
+    pageNo: pointer.pageNo
   })
   if (positionContext.isImage && positionContext.isDirectHit) {
     // 双击图片事件
@@ -152,10 +156,11 @@ function dblclick(host: CanvasEvent, evt: MouseEvent) {
       return
     }
   }
-  // 复选/单选框双击时是切换选择状态，禁用扩选
+  // 复选/单选框双击时是切换选择状态，选中文本框时不扩选
   if (
-    (positionContext.isCheckbox || positionContext.isRadio) &&
-    positionContext.isDirectHit
+    ((positionContext.isCheckbox || positionContext.isRadio) &&
+      positionContext.isDirectHit) ||
+    positionContext.isTextBoxObject
   ) {
     return
   }

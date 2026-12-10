@@ -8,6 +8,7 @@ import type { IAnnotationStyle } from '../editor/interface/Editor'
 import type { IConditionBlock } from '../editor/interface/Condition'
 import type { ITableCellInfo } from '../editor/interface/table/Td'
 import type { IPadding } from '../editor/interface/Common'
+import { getElementListText } from '../editor/utils/element'
 import {
   ControlType,
   ElementType,
@@ -158,7 +159,13 @@ export function getPlaceholderTextControls(
     if (!values) continue
     for (const item of values) {
       if (item.type === ControlType.TEXT && item.placeholder) {
-        result.push({ name: item.placeholder, value: item.value })
+        result.push({
+          name:
+            typeof item.placeholder === 'string'
+              ? item.placeholder
+              : getElementListText(item.placeholder),
+          value: item.value
+        })
       }
     }
   }
@@ -182,7 +189,11 @@ export function getPlaceholderTextControlMap(
     if (!values) continue
     for (const item of values) {
       if (item.type === ControlType.TEXT && item.placeholder) {
-        result[item.placeholder] = item.value ?? ''
+        const name =
+          typeof item.placeholder === 'string'
+            ? item.placeholder
+            : getElementListText(item.placeholder)
+        result[name] = item.value ?? ''
       }
     }
   }
@@ -766,10 +777,14 @@ export async function setControlValuesByPlaceholder(
     for (const id of controlIds) {
       const values = command.getControlValue({ id })
       for (const item of values || []) {
-        if (item.placeholder) {
-          const ids = map.get(item.placeholder) || []
+        const name =
+          typeof item.placeholder === 'string'
+            ? item.placeholder
+            : getElementListText(item.placeholder || [])
+        if (name) {
+          const ids = map.get(name) || []
           ids.push(id)
-          map.set(item.placeholder, ids)
+          map.set(name, ids)
         }
       }
     }

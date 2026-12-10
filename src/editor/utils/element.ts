@@ -44,8 +44,13 @@ import { EditorMode } from '../dataset/enum/Editor'
 import { ElementType } from '../dataset/enum/Element'
 import { ListStyle, ListType, UlStyle } from '../dataset/enum/List'
 import { RowFlex } from '../dataset/enum/Row'
+import { TextDirection } from '../dataset/enum/TextDirection'
 import { TraceType } from '../dataset/enum/Trace'
-import { TableBorder, TdBorder } from '../dataset/enum/table/Table'
+import {
+  TableBorder,
+  TableDisplay,
+  TdBorder
+} from '../dataset/enum/table/Table'
 import { VerticalAlign } from '../dataset/enum/VerticalAlign'
 import { DeepRequired } from '../interface/Common'
 import { IControlSelect } from '../interface/Control'
@@ -220,6 +225,31 @@ export function unzipElementList(elementList: IElement[]): IElement[] {
   return result
 }
 
+export function getControlPlaceholderElementList(
+  placeholder: string | IElement[]
+): IElement[] {
+  const placeholderList =
+    typeof placeholder === 'string' ? [{ value: placeholder }] : placeholder
+  const result: IElement[] = []
+  for (const placeholderElement of placeholderList) {
+    if (
+      placeholderElement.type &&
+      !TEXTLIKE_ELEMENT_TYPE.includes(placeholderElement.type)
+    ) {
+      result.push({ ...placeholderElement })
+      continue
+    }
+    const textList = splitText(placeholderElement.value)
+    for (const value of textList) {
+      result.push({
+        ...placeholderElement,
+        value: value === '\n' ? ZERO : value
+      })
+    }
+  }
+  return result
+}
+
 interface IFormatElementListOption {
   isHandleFirstElement?: boolean // 根据上下文确定首字符处理逻辑（处理首字符补偿）
   isForceCompensation?: boolean // 强制补偿字符
@@ -383,6 +413,32 @@ export function formatElementList(
         }
       }
       i--
+    } else if (el.type === ElementType.FOOTNOTE) {
+      el.footnoteId = el.footnoteId || getUUID()
+      const valueList = el.valueList || []
+      formatElementList(valueList, {
+        ...options,
+        isHandleFirstElement: true,
+        isForceCompensation: true
+      })
+      for (const value of valueList) {
+        if (
+          (!value.type || TEXTLIKE_ELEMENT_TYPE.includes(value.type)) &&
+          value.size === undefined
+        ) {
+          value.size = editorOptions.footnote.size
+        }
+      }
+      el.valueList = valueList
+    } else if (el.type === ElementType.TEXT_BOX) {
+      el.id = el.id || getUUID()
+      const valueList = el.valueList || []
+      formatElementList(valueList, {
+        ...options,
+        isHandleFirstElement: true,
+        isForceCompensation: true
+      })
+      el.valueList = valueList
     } else if (el.type === ElementType.TABLE) {
       const tableId = el.id || getUUID()
       el.id = tableId
@@ -706,23 +762,17 @@ export function formatElementList(
         // placeholder
         const placeholderBgColor = editorOptions.background.color
         const placeholderMaxLength = editorOptions.placeholder.maxLength
-        let placeholderStrList: string[]
         let placeholderColor = editorOptions.control.placeholderColor
-        // 占位符显示长度上限：
-        //  -1/不设为不限制；正值为截断；
-        //  0 为「强制显示 1 个字符但用背景色渲染」——视觉隐藏，同时保留可聚焦/定位锚点，
-        //    修复 maxLength=0 时无字符导致的聚焦问题
+        // maxLength=0 时强制显示 1 个字符但用背景色渲染：视觉隐藏，
+        // 同时保留可聚焦/定位锚点，修复无字符导致的聚焦问题
         if (placeholderMaxLength === 0) {
-          const firstPlaceholderChar = splitText(placeholder)[0]
-          placeholderStrList = [firstPlaceholderChar || ZERO]
           placeholderColor = placeholderBgColor
-        } else if (placeholderMaxLength && placeholderMaxLength > 0) {
-          placeholderStrList = splitText(placeholder).slice(0, placeholderMaxLength)
-        } else {
-          placeholderStrList = splitText(placeholder)
         }
         // 占位符文字单独设置的字体/字号优先于全局占位符配置
-        const placeholderStyle = getControlPlaceholderStyle(elementList, controlId)
+        const placeholderStyle = getControlPlaceholderStyle(
+          elementList,
+          controlId
+        )
         const thePlaceholderArgs: Omit<IElement, 'value'> = {
           ...controlDefaultStyle,
           color: placeholderColor,
@@ -737,14 +787,22 @@ export function formatElementList(
           rowMargin:
             el.control.placeholderLineHeight ?? placeholderStyle?.rowMargin
         }
-        for (let p = 0; p < placeholderStrList.length; p++) {
-          const value = placeholderStrList[p]
+        const placeholderList = getControlPlaceholderElementList(placeholder)
+        const displayPlaceholderList =
+          placeholderMaxLength === 0
+            ? placeholderList
+                .slice(0, 1)
+                .map(element => ({ ...element, value: element.value || ZERO }))
+            : placeholderMaxLength && placeholderMaxLength > 0
+              ? placeholderList.slice(0, placeholderMaxLength)
+              : placeholderList
+        for (const placeholderElement of displayPlaceholderList) {
           elementList.splice(i, 0, {
             ...controlContext,
             ...thePlaceholderArgs,
+            ...placeholderElement,
             controlId,
-            value: value === '\n' ? ZERO : value,
-            type: el.type,
+            type: placeholderElement.type || el.type,
             control: el.control,
             controlComponent: ControlComponent.PLACEHOLDER
           })
@@ -1002,6 +1060,11 @@ export function zipElementList(
         })
         element = listElement
       }
+    } else if (
+      element.type === ElementType.FOOTNOTE ||
+      element.type === ElementType.TEXT_BOX
+    ) {
+      element.valueList = zipElementList(element.valueList || [], options)
     } else if (element.type === ElementType.TABLE) {
       if (element.trList) {
         for (let t = 0; t < element.trList.length; t++) {
@@ -1390,8 +1453,15 @@ export function refreshPlaceholderElements(
       }
       const control = el.control
       // 已设置的占位符文字样式优先于 options 占位符配置
-      const placeholderStyle = getControlPlaceholderStyle(elementList, el.controlId!)
-      const charList = splitText(control.placeholder || '')
+      const placeholderStyle = getControlPlaceholderStyle(
+        elementList,
+        el.controlId!
+      )
+      const charList = splitText(
+        typeof control.placeholder === 'string'
+          ? control.placeholder
+          : getElementListText(control.placeholder || [])
+      )
       // 占位符显示长度上限：
       //  -1/不设为不限制；正值为截断；
       //  0 为「强制显示 1 个字符但用背景色渲染」——视觉隐藏，保留锚点，修复聚焦问题
@@ -1437,6 +1507,9 @@ export function convertElementToDom(
     tagName = 'sub'
   }
   const dom = document.createElement(tagName)
+  if (element.direction && element.direction !== TextDirection.LTR) {
+    dom.dir = element.direction
+  }
   dom.style.fontFamily = element.font || options.defaultFont
   if (element.rowFlex) {
     dom.style.textAlign = convertRowFlexToTextAlign(element.rowFlex)
@@ -1469,7 +1542,7 @@ export function convertElementToDom(
       element.rowMargin ?? options.defaultRowMargin
     ).toString()
   }
-  dom.innerText = element.value.replace(new RegExp(`${ZERO}`, 'g'), '\n')
+  dom.textContent = element.value.replace(new RegExp(`${ZERO}`, 'g'), '\n')
   return dom
 }
 
@@ -1560,13 +1633,16 @@ export function createDomFromElementList(
     const clipboardDom = document.createElement('div')
     for (let e = 0; e < payload.length; e++) {
       const element = payload[e]
+      const childCount = clipboardDom.childElementCount
       // 构造表格
       if (element.type === ElementType.TABLE) {
         const tableDom: HTMLTableElement = document.createElement('table')
         tableDom.setAttribute('cellSpacing', '0')
         tableDom.setAttribute('cellpadding', '0')
         tableDom.setAttribute('border', '0')
-        const borderStyle = '1px solid #000000'
+        const borderStyle = `${element.borderWidth ?? 1}px solid ${
+          element.borderColor || editorOptions.table.defaultBorderColor
+        }`
         // 表格边框
         if (!element.borderType || element.borderType === TableBorder.ALL) {
           tableDom.style.borderTop = borderStyle
@@ -1592,25 +1668,34 @@ export function createDomFromElementList(
           trDom.style.height = `${tr.height}px`
           for (let d = 0; d < tr.tdList.length; d++) {
             const tdDom = document.createElement('td')
-            if (!element.borderType || element.borderType === TableBorder.ALL) {
-              tdDom.style.borderBottom = tdDom.style.borderRight = '1px solid'
-            }
             const td = tr.tdList[d]
+            // 单元格单独设置边框颜色/宽度时优先使用
+            const tdBorderStyle =
+              td.borderColor || td.borderWidth
+                ? `${td.borderWidth ?? element.borderWidth ?? 1}px solid ${
+                    td.borderColor ||
+                    element.borderColor ||
+                    editorOptions.table.defaultBorderColor
+                  }`
+                : borderStyle
+            if (!element.borderType || element.borderType === TableBorder.ALL) {
+              tdDom.style.borderBottom = tdDom.style.borderRight = tdBorderStyle
+            }
             tdDom.colSpan = td.colspan
             tdDom.rowSpan = td.rowspan
             tdDom.style.verticalAlign = td.verticalAlign || 'top'
             // 单元格边框
             if (td.borderTypes?.includes(TdBorder.TOP)) {
-              tdDom.style.borderTop = borderStyle
+              tdDom.style.borderTop = tdBorderStyle
             }
             if (td.borderTypes?.includes(TdBorder.RIGHT)) {
-              tdDom.style.borderRight = borderStyle
+              tdDom.style.borderRight = tdBorderStyle
             }
             if (td.borderTypes?.includes(TdBorder.BOTTOM)) {
-              tdDom.style.borderBottom = borderStyle
+              tdDom.style.borderBottom = tdBorderStyle
             }
             if (td.borderTypes?.includes(TdBorder.LEFT)) {
-              tdDom.style.borderLeft = borderStyle
+              tdDom.style.borderLeft = tdBorderStyle
             }
             const childDom = createDomFromElementList(td.value!, options)
             tdDom.innerHTML = childDom.innerHTML
@@ -1744,8 +1829,17 @@ export function createDomFromElementList(
         if (payload[e - 1]?.type === ElementType.TITLE) {
           text = text.replace(/^\n/, '')
         }
-        dom.innerText = text.replace(new RegExp(`${ZERO}`, 'g'), '\n')
+        dom.textContent = text.replace(new RegExp(`${ZERO}`, 'g'), '\n')
         clipboardDom.append(dom)
+      }
+      const lastChild = clipboardDom.lastElementChild as HTMLElement | null
+      if (
+        clipboardDom.childElementCount > childCount &&
+        lastChild &&
+        element.direction &&
+        element.direction !== TextDirection.LTR
+      ) {
+        lastChild.dir = element.direction
       }
     }
     return clipboardDom
@@ -1761,8 +1855,15 @@ export function createDomFromElementList(
       elementGroupRowFlex.rowFlex === RowFlex.LEFT
     // 块元素使用flex否则使用text-align
     const rowFlexDom = document.createElement('div')
+    const firstElement = elementGroupRowFlex.data[0]
+    const direction = firstElement?.direction
+    const isUniformDirection = elementGroupRowFlex.data.every(
+      element => element.direction === direction
+    )
+    const hasDirectionWrapper =
+      isUniformDirection && direction && direction !== TextDirection.LTR
+    if (hasDirectionWrapper) rowFlexDom.dir = direction
     if (!isDefaultRowFlex) {
-      const firstElement = elementGroupRowFlex.data[0]
       if (getIsBlockElement(firstElement)) {
         rowFlexDom.style.display = 'flex'
         rowFlexDom.style.justifyContent = convertRowFlexToJustifyContent(
@@ -1779,8 +1880,8 @@ export function createDomFromElementList(
     }
     // 布局内容
     rowFlexDom.innerHTML = buildDom(elementGroupRowFlex.data).innerHTML
-    // 未设置行布局时无需行布局容器
-    if (!isDefaultRowFlex) {
+    // 默认 LTR 且无对齐设置时保持原有扁平 HTML 结构
+    if (!isDefaultRowFlex || hasDirectionWrapper) {
       clipboardDom.append(rowFlexDom)
     } else {
       rowFlexDom.childNodes.forEach(child => {
@@ -1789,6 +1890,20 @@ export function createDomFromElementList(
     }
   }
   return clipboardDom
+}
+
+function getDirectionByHTMLElement(
+  element: HTMLElement | null
+): TextDirection | undefined {
+  let current = element
+  while (current) {
+    const direction = current.getAttribute('dir') || current.style.direction
+    if (Object.values(TextDirection).includes(direction as TextDirection)) {
+      return direction as TextDirection
+    }
+    current = current.parentElement
+  }
+  return undefined
 }
 
 export function convertTextNodeToElement(
@@ -1817,10 +1932,12 @@ export function convertTextNodeToElement(
   } else if (anchorNode.nodeName === 'SUP' || style.verticalAlign === 'super') {
     element.type = ElementType.SUPERSCRIPT
   }
-  // 行对齐
+  // 行对齐与文字方向均按最近显式 HTML 祖先继承
   if (rowFlex !== RowFlex.LEFT) {
     element.rowFlex = rowFlex
   }
+  const direction = getDirectionByHTMLElement(anchorNode)
+  if (direction) element.direction = direction
   // 高亮色
   if (style.backgroundColor !== 'rgba(0, 0, 0, 0)') {
     element.highlight = style.backgroundColor
@@ -1858,18 +1975,22 @@ export function getElementListByHTML(
         // br元素与display:block元素需换行
         if (node.nodeName === 'BR') {
           elementList.push({
-            value: '\n'
+            value: '\n',
+            direction: getDirectionByHTMLElement(node as HTMLElement)
           })
         } else if (node.nodeName === 'A') {
           const aElement = node as HTMLLinkElement
-          const value = aElement.innerText
+          const value = aElement.textContent
+          const direction = getDirectionByHTMLElement(aElement)
           if (value) {
             elementList.push({
               type: ElementType.HYPERLINK,
               value: '',
+              direction,
               valueList: [
                 {
-                  value
+                  value,
+                  direction
                 }
               ],
               url: aElement.href
@@ -2017,6 +2138,7 @@ export function getElementListByHTML(
           const element: IElement = {
             type: ElementType.TABLE,
             value: '\n',
+            direction: getDirectionByHTMLElement(tableElement),
             colgroup: [],
             trList: []
           }
@@ -2100,7 +2222,8 @@ export function getElementListByHTML(
               !/(\n|\r\n)$/.test(nodeElement.textContent!)
             ) {
               elementList.push({
-                value: '\n'
+                value: '\n',
+                direction: getDirectionByHTMLElement(nodeElement as HTMLElement)
               })
             }
           }
@@ -2157,7 +2280,10 @@ export function getTextFromElementList(
         text += `\t`
       } else if (element.type === ElementType.HYPERLINK) {
         text += element.valueList!.map(v => v.value).join('')
-      } else if (element.type === ElementType.TITLE) {
+      } else if (
+        element.type === ElementType.TITLE ||
+        element.type === ElementType.TEXT_BOX
+      ) {
         text += `${buildText(
           zipElementList(element.valueList!, { isClone: false })
         )}`
@@ -2241,9 +2367,19 @@ export function getSlimCloneElementList(elementList: IElement[]) {
   return clonedList
 }
 
+// 非独占行表格：作为行内盒子参与排版，可与文字同行
+export function getIsEmbedTable(element?: IElement) {
+  return (
+    element?.type === ElementType.TABLE &&
+    element.tableDisplay === TableDisplay.BLOCK
+  )
+}
+
 export function getIsBlockElement(element?: IElement) {
   return (
     !!element?.type &&
+    // 非独占行表格参与行内排版，不作为块元素
+    !getIsEmbedTable(element) &&
     (BLOCK_ELEMENT_TYPE.includes(element.type) ||
       element.imgDisplay === ImageDisplay.INLINE)
   )
@@ -2405,4 +2541,15 @@ export function visitElementTree(
       visitElementTree(el.valueList, visitor)
     }
   }
+}
+
+// 段首换行符可能携带上一段落属性（尾随\n风格数据/格式克隆），
+// 段落首行缩进属性优先读段内第一个内容元素，空段落退回换行符自身
+export function getFirstLineIndentElement(
+  elementList: IElement[],
+  zeroIndex: number
+): IElement | undefined {
+  const next = elementList[zeroIndex + 1]
+  if (next && next.value !== ZERO && !next.listWrap) return next
+  return elementList[zeroIndex]
 }
