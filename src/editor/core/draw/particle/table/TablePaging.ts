@@ -1,5 +1,6 @@
 import { ElementType } from '../../../../dataset/enum/Element'
-import { ZERO } from '../../../../dataset/constant/Common'
+import { ControlComponent, ControlType } from '../../../../dataset/enum/Control'
+import { WRAP, ZERO } from '../../../../dataset/constant/Common'
 import { DeepRequired } from '../../../../interface/Common'
 import { IEditorOption } from '../../../../interface/Editor'
 import { IElement, ITableRowFragment } from '../../../../interface/Element'
@@ -169,20 +170,57 @@ export class TablePaging {
         curPageLimit -
         this.draw.getMainOuterHeight(0, curDirection) -
         rowMarginHeight
-      // 行内拆分条件：
-      // 1) 仅当整行高度超过一整页可用高度（整页都放不下）时才允许行内拆分；
-      //    否则应整行移到下一页。避免「报告医师」这类单行短行被拆成续排片段：
-      //    续排段按整行内容绘制，绘制高度可能超过「行高 − 首页已消耗高度」的预留，
-      //    从而溢出并压到下一行（如「注」行）造成重叠。
-      // 2) 只要行内存在需要续排的单元格（含 rowList 且高度超整页）即可拆行，
-      //    不再要求同行每个 td 都有 rowList：短单元格（无 rowList）会因窗口求交
-      //    被完整绘制在每个片段中，无需参与行内拆分约束；原本的 every 判定会让
-      //    “含超高图片单元格 + 同行其它短单元格”的整行被误判为不可拆分而整表
-      //    透出，导致超高单元格内容被截断丢失。
-      const canSplitMidRow = (trIndex: number) => {
-        if (trList![trIndex].height! * scale <= pageContentHeight) return false
-        return getSplitRelevantTdList(trIndex).some(td => !!td.rowList?.length)
+      // 连续分页（按当前页剩余空间展示纯文字内容行）只放开安全内容：
+      // 纯文本、空、非图片文本控件；图片/表格/复选框等仍走原有整行下移语义。
+      const isEmptyTextElement = (el: IElement) =>
+        el.value === WRAP || el.value === ZERO
+      const isContinuousTextElement = (el: IElement) => {
+        if (isEmptyTextElement(el)) return true
+        if (el.type === ElementType.CONTROL) {
+          const control = el.control
+          if (
+            !control ||
+            control.type !== ControlType.TEXT ||
+            control.imageControl
+          ) {
+            return false
+          }
+          if (
+            control.value &&
+            !control.value.every(value => isContinuousTextElement(value))
+          ) {
+            return false
+          }
+          if (
+            Array.isArray(control.placeholder) &&
+            !control.placeholder.every(placeholder =>
+              isContinuousTextElement(placeholder)
+            )
+          ) {
+            return false
+          }
+          return true
+        }
+        if (el.type && el.type !== ElementType.TEXT) return false
+        if (!el.controlId && !el.controlComponent) return true
+        return (
+          el.control?.type === ControlType.TEXT &&
+          !el.control.imageControl &&
+          (!el.controlComponent ||
+            el.controlComponent === ControlComponent.PREFIX ||
+            el.controlComponent === ControlComponent.PRE_TEXT ||
+            el.controlComponent === ControlComponent.PLACEHOLDER ||
+            el.controlComponent === ControlComponent.VALUE ||
+            el.controlComponent === ControlComponent.POST_TEXT ||
+            el.controlComponent === ControlComponent.POSTFIX)
+        )
       }
+      const isEmptyTd = (td: ITd) =>
+        !td.value.length || td.value.every(isEmptyTextElement)
+      const isContinuousTextTd = (td: ITd) =>
+        !td.hasChild &&
+        !td.childTables &&
+        td.value.every(isContinuousTextElement)
       // 拆分相关单元格：本行单元格 + 覆盖本行的跨行合并单元格
       const getSplitRelevantTdList = (trIndex: number) => {
         const tdList = [...trList![trIndex].tdList]
@@ -193,6 +231,31 @@ export class TablePaging {
         }
         return tdList
       }
+      // 行内拆分条件：
+      // 1) 纯文字/空/文本控件且切分边界不跨越 rowSpan 内容行时，按当前页剩余空间拆行；
+      // 2) 其它内容仅当整行高度超过一整页可用高度（整页都放不下）时才允许行内拆分；
+      //    否则整行移到下一页，避免短行被拆成续排片段后溢出、重叠。
+      const canSplitMidRow = (trIndex: number, boundaryY?: number) => {
+        const hasContent = getSplitRelevantTdList(trIndex).some(
+          td => !!td.rowList?.length
+        )
+        if (!hasContent) return false
+        if (
+          boundaryY !== undefined &&
+          canUseContinuousSplit(trIndex, boundaryY)
+        ) {
+          return true
+        }
+        return trList![trIndex].height! * scale > pageContentHeight
+      }
+      // 连续拆分行：所有相关单元格均为安全内容，且至少一个非空单元格有内容行
+      const isContinuousRow = (trIndex: number) => {
+        const tdList = getSplitRelevantTdList(trIndex)
+        return (
+          tdList.some(td => !isEmptyTd(td) && !!td.rowList?.length) &&
+          tdList.every(isContinuousTextTd)
+        )
+      }
       // 续留行盒最小高度（未缩放，避免产生空盒碎页）
       const { defaultSize } = this.options
       const tdPadding = element.tdPadding ?? this.options.table.tdPadding
@@ -202,13 +265,18 @@ export class TablePaging {
       const getSplitFitInfo = (
         trIndex: number,
         windowHeight: number,
-        visibleTopFull: number
+        visibleTopFull: number,
+        isContinuous = false
       ) => {
         const trY = trHeightPrefix[trIndex]
+        const tdList = getSplitRelevantTdList(trIndex)
+        // 仅当同行存在真实文本时，空单元格才不参与行数约束；
+        // 整行皆空仍沿用旧口径，避免改变无内容表格的既有分页行为。
+        const hasNonEmptyTd = isContinuous && tdList.some(td => !isEmptyTd(td))
         let fit = 0
         let hasRemaining = false
         let consumedHeight = 0
-        for (const td of getSplitRelevantTdList(trIndex)) {
+        for (const td of tdList) {
           // 单元格在整表坐标系中的窗口（可视区与本单元格区域的交集）
           const tdWindowEnd = Math.min(td.height!, trY + windowHeight - td.y!)
           const tdWindowStart = Math.max(0, visibleTopFull - td.y!)
@@ -216,6 +284,8 @@ export class TablePaging {
           // 短单元格（无 rowList）按窗口求交被完整绘制在每个片段中，
           // 不参与行内拆分约束，避免 td.rowList 为空导致越界/误判。
           if (!td.rowList?.length) continue
+          // 连续分页时同行有真实文本则忽略空 td，否则仅含换行的空 td 会把 fit 限制为 1。
+          if (hasNonEmptyTd && isEmptyTd(td)) continue
           // 文档单位整行判定（与渲染共用归一化前缀）：消除缩放浮点/逐行 px
           // 取整误差，保证拆分点对齐整行且与渲染窗口完全一致，不随 scale 抖动。
           const prefix = this.tableParticle.getTdRowDocPrefix(td)
@@ -247,15 +317,17 @@ export class TablePaging {
         }
         return { fit, hasRemaining, consumedHeight }
       }
-      // 跨行合并单元格的内容行边界是否落在表格行边界中间：
-      // 若首行按表格行边界切页，而合并单元格首条内容行更高，则首片段窗口只能切到半行，
-      // 续页无论上移还是裁剪都会丢文字顶部/底部，应整行移到下一页再按完整行绘制。
-      const hasRowspanContentLineCrossing = (trIndex: number) => {
-        const rowBoundary = trHeightPrefix[trIndex + 1]
+      // 跨行合并单元格的内容行边界是否落在切分边界中间：
+      // 边界可传行底（原逻辑）或行内拆分高度（连续分页），
+      // 否则续页上移/裁剪会丢文字顶部/底部，应整行移到下一页再按完整行绘制。
+      const hasRowspanContentLineCrossing = (
+        trIndex: number,
+        boundaryY = trHeightPrefix[trIndex + 1]
+      ) => {
         for (const td of rowspanTdList) {
           if (td.rowIndex! > trIndex) continue
           if (td.rowIndex! + td.rowspan <= trIndex) continue
-          const relativeBoundary = rowBoundary - td.y!
+          const relativeBoundary = boundaryY - td.y!
           if (
             relativeBoundary <= TOL_DOC ||
             relativeBoundary >= td.height! - TOL_DOC
@@ -276,6 +348,9 @@ export class TablePaging {
         }
         return false
       }
+      const canUseContinuousSplit = (trIndex: number, boundaryY: number) =>
+        isContinuousRow(trIndex) &&
+        !hasRowspanContentLineCrossing(trIndex, boundaryY)
       const firstRowContentCrossing = hasRowspanContentLineCrossing(0)
       // 表格起始槽位：分页符或当前页容不下第一行时移至下一槽位（可行内拆分则留在当前页）
       let fragPageNo = pageNo
@@ -330,8 +405,13 @@ export class TablePaging {
         const firstTrAvailable = isEmbed
           ? curPageLimit - fragPageHeight - getEmbedReservedHeight(true, 0)
           : curPageLimit - fragPageHeight - rowMarginHeight
-        const { fit, hasRemaining, consumedHeight } = canSplitMidRow(0)
-          ? getSplitFitInfo(0, firstTrAvailable / scale, 0)
+        const firstSplitBoundary = trHeightPrefix[0] + firstTrAvailable / scale
+        const useContinuousFirst = canUseContinuousSplit(0, firstSplitBoundary)
+        const { fit, hasRemaining, consumedHeight } = canSplitMidRow(
+          0,
+          useContinuousFirst ? firstSplitBoundary : undefined
+        )
+          ? getSplitFitInfo(0, firstTrAvailable / scale, 0, useContinuousFirst)
           : { fit: 0, hasRemaining: false, consumedHeight: 0 }
         // 第一行可行内拆分时留在当前页（规则同拆分循环）
         let endSplitHeight = -1
@@ -351,6 +431,14 @@ export class TablePaging {
           ) {
             endSplitHeight = firstTrAvailable / scale + TOL_DOC
           }
+        }
+        // 连续分页最终拆分点仍需保证不切断 rowSpan 内容行
+        if (
+          endSplitHeight > 0 &&
+          useContinuousFirst &&
+          hasRowspanContentLineCrossing(0, trHeightPrefix[0] + endSplitHeight)
+        ) {
+          endSplitHeight = -1
         }
         // 非独占行表格：同行文字本身放不下时（文字决定行高）同样移至下一槽位
         const isEmbedTextOverflow =
@@ -444,20 +532,33 @@ export class TablePaging {
           const remainScaled = (trList![start].height! - pendingOffset) * scale
           if (remainScaled > availableTotal) {
             const windowHeight = pendingOffset + availableTotal / scale
+            const splitBoundary = trHeightPrefix[start] + windowHeight
+            const useContinuous = canUseContinuousSplit(start, splitBoundary)
             const { fit, hasRemaining, consumedHeight } = getSplitFitInfo(
               start,
               windowHeight,
-              visibleTopFull
+              visibleTopFull,
+              useContinuous
             )
             let endOffset = windowHeight
             if (fit >= 1 && hasRemaining) {
-              endOffset = Math.min(consumedHeight, windowHeight)
-              // 给续留行盒留足最小高度（保底不少于已消耗高度，防止无法推进）
-              if (trList![start].height! - endOffset < minContinuationHeight) {
-                endOffset = Math.max(
-                  pendingOffset + 1,
-                  trList![start].height! - minContinuationHeight
+              const candidate = Math.min(consumedHeight, windowHeight)
+              // 连续分页候选点若切断 rowSpan 内容行，则回退到已校验安全的窗口底
+              const isCandidateSafe =
+                !useContinuous ||
+                !hasRowspanContentLineCrossing(
+                  start,
+                  trHeightPrefix[start] + candidate
                 )
+              if (isCandidateSafe) {
+                endOffset = candidate
+                // 给续留行盒留足最小高度（保底不少于已消耗高度，防止无法推进）
+                if (trList![start].height! - endOffset < minContinuationHeight) {
+                  endOffset = Math.max(
+                    pendingOffset + 1,
+                    trList![start].height! - minContinuationHeight
+                  )
+                }
               }
             }
             // 推进保障：每轮拆分必须消耗新的高度，不允许原地踏步
@@ -495,13 +596,16 @@ export class TablePaging {
             end++
             continue
           }
-          // 当前行放不下：优先尝试行内拆分（超高单元格内容行续排）
+          // 当前行放不下：优先尝试行内拆分（纯文字行按剩余空间续排，其它仅超高行）
           const available = availableTotal - accHeight
-          if (canSplitMidRow(end)) {
+          const splitBoundary = trHeightPrefix[end] + available / scale
+          const useContinuous = canUseContinuousSplit(end, splitBoundary)
+          if (canSplitMidRow(end, useContinuous ? splitBoundary : undefined)) {
             const { fit, hasRemaining, consumedHeight } = getSplitFitInfo(
               end,
               available / scale,
-              visibleTopFull
+              visibleTopFull,
+              useContinuous
             )
             let candidate = -1
             if (fit >= 1) {
@@ -522,6 +626,13 @@ export class TablePaging {
                 // 内容全部放下且续留行盒非碎页：按可用高度拆分填满页面
                 candidate = available / scale + TOL_DOC
               }
+            }
+            if (
+              candidate > 0 &&
+              useContinuous &&
+              hasRowspanContentLineCrossing(end, trHeightPrefix[end] + candidate)
+            ) {
+              candidate = -1
             }
             if (candidate > 0) {
               endSplitTrHeight = candidate

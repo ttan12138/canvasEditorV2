@@ -649,8 +649,8 @@ export class TableParticle {
   // 消除逐行 px 取整的累积误差——否则在部分 scale 下 prefix[2] 会略大于 2*行高，
   // 使窗口边界判定少算一整行，导致图片越界/续排重叠/缺图且随 scale 抖动。
   // 设计：中间边界用“行高/scale”原始累计（与渲染、拆分点完全一致，不做归一化，
-  // 避免因子位移影响既有分页断言）；仅把末边界强制对齐 td.height（文档总高），
-  // 保证末片段能完整纳入全部行，杜绝“最后一行/最后几张图缺失”。
+  // 避免因子位移影响既有分页断言）；普通单元格末边界取实际内容高度，
+  // 被同行高单元格撑开的 td.height 只作为跨行单元格及兜底口径。
   public getTdRowDocPrefix(td: ITd): number[] {
     const rowList = td.rowList || []
     const cached = this.tdLineDocPrefixCache.get(rowList)
@@ -663,10 +663,15 @@ export class TableParticle {
       acc += rowList[i].height / scale
       prefix.push(acc)
     }
-    // 末边界对齐 td.height：即使逐行 px 取整累计与 td.height 有微小出入，
-    // 也保证末片段窗口能容纳全部行（避免丢失末行）。
+    // 末边界优先取实际内容高度：逐行 px 取整误差由这里吸收，保证末片段纳入全部行。
+    // 仅普通单元格使用 mainHeight；rowSpan 单元格的高度语义仍以 td.height 为准。
     if (prefix.length > 1) {
-      prefix[prefix.length - 1] = td.height ?? prefix[prefix.length - 1]
+      const contentHeight =
+        td.rowspan === 1 && td.mainHeight && td.mainHeight < td.height!
+          ? td.mainHeight
+          : td.height
+      prefix[prefix.length - 1] =
+        contentHeight ?? prefix[prefix.length - 1]
     }
     this.tdLineDocPrefixCache.set(rowList, prefix)
     return prefix

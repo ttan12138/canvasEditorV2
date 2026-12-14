@@ -4748,10 +4748,11 @@ export class Draw {
     const positionList = this.position.getPositionList()
     if (positionContext.isTable) {
       const elementList = this.getOriginalElementList()
-      const tablePositionList = this.position.getTableTdByContext(
+      const tableTd = this.position.getTableTdByContext(
         elementList,
         positionContext
-      )?.positionList
+      )
+      const tablePositionList = tableTd?.positionList
       if (tablePositionList?.length) {
         if (curIndex === undefined) {
           curIndex = tablePositionList.length - 1
@@ -4760,7 +4761,14 @@ export class Draw {
           curIndex = tablePositionList.length - 1
         }
       }
-      const tablePosition = tablePositionList?.[curIndex!]
+      const tablePosition =
+        tableTd && curIndex !== undefined
+          ? this.position.getTableCellPositionByValueIndex(
+              tableTd,
+              curIndex,
+              this.getPageNo()
+            )
+          : tablePositionList?.[curIndex!]
       this.position.setCursorPosition(tablePosition || null)
       // 跨页表格光标所在片段可能变化，光标确定后重新锚定表格工具
       this.tableTool.render()

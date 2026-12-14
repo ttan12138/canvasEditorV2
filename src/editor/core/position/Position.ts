@@ -1,5 +1,5 @@
 import { ElementType, ListStyle, RowFlex, VerticalAlign } from '../..'
-import { ZERO } from '../../dataset/constant/Common'
+import { WRAP, ZERO } from '../../dataset/constant/Common'
 import { ControlComponent } from '../../dataset/enum/Control'
 import {
   IComputePageRowPositionPayload,
@@ -176,6 +176,33 @@ export class Position {
       elementList = td.value
     }
     return td
+  }
+
+  // 跨页拆分行的同一个单元格元素可能在不同页各有一个位置，
+  // 光标必须取点击页对应的位置，避免从 positionList[valueIndex] 误取另一页。
+  public getTableCellPositionByValueIndex(
+    td: ITd,
+    valueIndex: number,
+    pageNo?: number
+  ): IElementPosition | null {
+    const positionList = td.positionList || []
+    const indexList = td.positionElementIndexList
+    const getValueIndex = (positionIndex: number) =>
+      indexList?.[positionIndex] ?? positionIndex
+    if (pageNo !== undefined) {
+      for (let i = 0; i < positionList.length; i++) {
+        if (
+          getValueIndex(i) === valueIndex &&
+          positionList[i].pageNo === pageNo
+        ) {
+          return positionList[i]
+        }
+      }
+    }
+    for (let i = 0; i < positionList.length; i++) {
+      if (getValueIndex(i) === valueIndex) return positionList[i]
+    }
+    return positionList[valueIndex] || null
   }
 
   /**
@@ -814,6 +841,38 @@ export class Position {
               rowList = visible.rowList
               startIndex = visible.startIndex
               startRowIndex = visible.startRowIndex
+              // 空白单元格的内容行被整行撑高，首片段窗口放不下整行时会被切空，
+              // 导致当前页没有可命中位置。这里补一个仅用于命中的锚点行：
+              // 宽度覆盖单元格可视区，高度覆盖本片段窗口，绘制仍沿用原始空行切片。
+              if (
+                !rowList.length &&
+                tableFragment &&
+                td.value.every(el => el.value === WRAP || el.value === ZERO)
+              ) {
+                const sourceRow = td.rowList?.[0]
+                const sourceElement = sourceRow?.elementList[0]
+                if (sourceRow && sourceElement) {
+                  const anchorElement = {
+                    ...sourceElement,
+                    metrics: {
+                      ...sourceElement.metrics,
+                      width: Math.max(
+                        sourceElement.metrics.width,
+                        (td.width! - tdPaddingWidth) * this.options.scale
+                      )
+                    }
+                  }
+                  rowList = [
+                    {
+                      ...sourceRow,
+                      height: (windowEnd - windowStart) * this.options.scale,
+                      elementList: [anchorElement]
+                    }
+                  ]
+                  startIndex = 0
+                  startRowIndex = 0
+                }
+              }
             }
             // 续排片段追加位置而非清空（同一单元格跨页累积）
             if (!isContinuation) {

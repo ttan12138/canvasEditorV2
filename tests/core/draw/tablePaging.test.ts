@@ -7,6 +7,7 @@ import { CanvasRenderer } from '@/editor/core/render/canvas/CanvasRenderer'
 import { mergeOption } from '@/editor/utils/option'
 import { formatElementList } from '@/editor/utils/element'
 import { ElementType } from '@/editor/dataset/enum/Element'
+import { ControlType } from '@/editor/dataset/enum/Control'
 import { ZERO } from '@/editor/dataset/constant/Common'
 import { IElement } from '@/editor/interface/Element'
 import { ITr } from '@/editor/interface/table/Tr'
@@ -336,8 +337,8 @@ describe('表格跨页渲染层拆分', () => {
     expect(hit.tdIndex).toBe(0)
   })
 
-  it('超高单元格按内容行行内拆分', () => {
-    // 5 行普通行 + 1 行含约 40 行文本的超高行
+  it('纯文字单元格按当前页剩余空间行内拆分', () => {
+    // 5 行普通行 + 1 行含约 40 行文本的纯文字行
     const table = buildTable(6)
     const tallText = Array.from({ length: 40 }, (_, i) => `内容${i + 1}`).join(
       '\n'
@@ -354,27 +355,27 @@ describe('表格跨页渲染层拆分', () => {
     )!
     expect(tableElement.trList!.length).toBe(6)
     const fragmentRows = draw.getRowList().filter(row => row.tableFragment)
-    // 超高行整体移至下一页（行高未超过整页可用高度，不做行内拆分）
     expect(fragmentRows.length).toBe(2)
     const [firstFragment, secondFragment] = fragmentRows.map(
       row => row.tableFragment!
     )
-    // 首页片段以超高行之前结束
+    // 首页尽量展示纯文字行的内容行，剩余行由续页承接
     expect(firstFragment.startTrIndex).toBe(0)
-    expect(firstFragment.endTrIndex).toBe(5)
-    expect(firstFragment.endSplitTrHeight).toBeUndefined()
-    // 续页片段承载完整超高行
+    expect(firstFragment.endTrIndex).toBe(6)
+    expect(firstFragment.endSplitTrHeight).toBeGreaterThan(0)
     expect(secondFragment.startTrIndex).toBe(5)
     expect(secondFragment.endTrIndex).toBe(6)
-    expect(secondFragment.startSplitTrOffset).toBeUndefined()
-    // 完整超高单元格内容落在续页（pageNo=1），不丢不重
+    expect(secondFragment.startSplitTrOffset).toBe(
+      firstFragment.endSplitTrHeight
+    )
+    // 内容跨页不丢不重
     const tallTd = tableElement.trList![5].tdList[1]
     const positionList = tallTd.positionList!
     expect(positionList.length).toBe(tallTd.value.length)
     const firstPageCount = positionList.filter(p => p.pageNo === 0).length
     const secondPageCount = positionList.filter(p => p.pageNo === 1).length
-    expect(firstPageCount).toBe(0)
-    expect(secondPageCount).toBe(positionList.length)
+    expect(firstPageCount).toBeGreaterThan(0)
+    expect(secondPageCount).toBeGreaterThan(0)
     expect(firstPageCount + secondPageCount).toBe(positionList.length)
     // 续页片段内的内容可命中
     const continuePosition = positionList.find(p => p.pageNo === 1)!
@@ -387,6 +388,86 @@ describe('表格跨页渲染层拆分', () => {
     expect(hit.isTable).toBe(true)
     expect(hit.trIndex).toBe(5)
     expect(hit.tdIndex).toBe(1)
+  })
+
+  it('文本控件单元格按当前页剩余空间连续分页', () => {
+    const table = buildTable(6)
+    const tallText = Array.from({ length: 40 }, (_, i) => `内容${i + 1}`).join(
+      '\n'
+    )
+    table.trList![5].tdList[1].value = [
+      {
+        type: ElementType.CONTROL,
+        value: '',
+        control: {
+          type: ControlType.TEXT,
+          value: [{ value: tallText }],
+          placeholder: '备注'
+        }
+      } as any
+    ]
+    const draw = renderMain([table])
+    const fragmentRows = draw.getRowList().filter(row => row.tableFragment)
+    expect(fragmentRows.length).toBe(2)
+    const [firstFragment, secondFragment] = fragmentRows.map(
+      row => row.tableFragment!
+    )
+    expect(firstFragment.endTrIndex).toBe(6)
+    expect(firstFragment.endSplitTrHeight).toBeGreaterThan(0)
+    expect(secondFragment.startTrIndex).toBe(5)
+    expect(secondFragment.startSplitTrOffset).toBe(
+      firstFragment.endSplitTrHeight
+    )
+    const controlTd = draw
+      .getOriginalElementList()
+      .find(element => element.type === ElementType.TABLE)!.trList![5].tdList[1]
+    const pageNoSet = new Set(controlTd.positionList!.map(p => p.pageNo))
+    expect(pageNoSet.has(0)).toBe(true)
+    expect(pageNoSet.has(1)).toBe(true)
+  })
+
+  it('拆分行空白单元格在首片段可命中且输入留在本页', () => {
+    const table = buildTable(6)
+    const tallText = Array.from({ length: 40 }, (_, i) => `内容${i + 1}`).join(
+      '\n'
+    )
+    table.trList![5].tdList[0].value = [{ value: tallText }]
+    const draw = renderMain([table])
+    const fragmentRows = draw.getRowList().filter(row => row.tableFragment)
+    expect(fragmentRows[0].tableFragment!.endSplitTrHeight).toBeGreaterThan(0)
+    const emptyTd = draw
+      .getOriginalElementList()
+      .find(element => element.type === ElementType.TABLE)!.trList![5].tdList[1]
+    const firstPagePosition = emptyTd.positionList!.find(
+      position => position.pageNo === 0
+    )
+    expect(firstPagePosition).toBeDefined()
+    const position = draw.getPosition()
+    const [x, y] = firstPagePosition!.coordinate.leftTop
+    const hit = position.getPositionByXY({ x: x + 1, y: y + 1, pageNo: 0 })
+    expect(hit.isTable).toBe(true)
+    expect(hit.trIndex).toBe(5)
+    expect(hit.tdIndex).toBe(1)
+    expect(hit.tdValueIndex).toBe(0)
+    const cursorPosition = position.getTableCellPositionByValueIndex(
+      emptyTd,
+      0,
+      0
+    )
+    expect(cursorPosition?.pageNo).toBe(0)
+    position.setCursorPosition(cursorPosition)
+    // 模拟在该单元格输入一行：新内容的位置应落在用户点击的本页
+    emptyTd.value.push({ value: '新增内容' })
+    draw.render()
+    const rerenderedTd = draw
+      .getOriginalElementList()
+      .find(element => element.type === ElementType.TABLE)!.trList![5].tdList[1]
+    const addedIndex = rerenderedTd.value.length - 1
+    const addedPositionIndex = rerenderedTd.positionElementIndexList!.findIndex(
+      index => index === addedIndex
+    )
+    expect(addedPositionIndex).toBeGreaterThanOrEqual(0)
+    expect(rerenderedTd.positionList![addedPositionIndex].pageNo).toBe(0)
   })
 
   it('超高单元格跨三页连续行内拆分', () => {
@@ -476,8 +557,8 @@ describe('表格跨页渲染层拆分', () => {
     expect(tallTd.positionList!.length).toBe(tallTd.value.length)
   })
 
-  it('行内拆分续排行之后的行位置正确', () => {
-    // 5 行普通行 + 1 行含 30 行文本的超高行（页边界行内拆分）+ 4 行普通行
+  it('纯文字行续排片段之后的行位置正确', () => {
+    // 5 行普通行 + 1 行含 30 行文本的纯文字行 + 4 行普通行
     const table = buildTable(10)
     const midText = Array.from({ length: 30 }, (_, i) => `内容${i + 1}`).join(
       '\n'
@@ -488,25 +569,29 @@ describe('表格跨页渲染层拆分', () => {
       .getOriginalElementList()
       .find(element => element.type === ElementType.TABLE)!
     const fragmentRows = draw.getRowList().filter(row => row.tableFragment)
-    // 超高行整体移至下一页（行高未超过整页可用高度，不做行内拆分）
     expect(fragmentRows.length).toBe(2)
     const [firstFragment, secondFragment] = fragmentRows.map(
       row => row.tableFragment!
     )
-    // 首页片段以第 6 行（索引 5）之前结束
-    expect(firstFragment.endTrIndex).toBe(5)
-    expect(firstFragment.endSplitTrHeight).toBeUndefined()
-    // 续页片段承载完整超高行，其后还有完整行
+    // 首页展示纯文字行的部分内容行，续页从同一行继续
+    expect(firstFragment.endTrIndex).toBe(6)
+    expect(firstFragment.endSplitTrHeight).toBeGreaterThan(0)
     expect(secondFragment.startTrIndex).toBe(5)
     expect(secondFragment.endTrIndex).toBe(10)
-    expect(secondFragment.startSplitTrOffset).toBeUndefined()
-    // 完整超高单元格内容落在续页（pageNo=1），不丢不重
+    expect(secondFragment.startSplitTrOffset).toBe(
+      firstFragment.endSplitTrHeight
+    )
+    // 内容跨页不丢不重
     const splitTd = tableElement.trList![5].tdList[0]
     expect(splitTd.positionList!.length).toBe(splitTd.value.length)
-    const splitPageCount = splitTd.positionList!.filter(p => p.pageNo === 1)
+    const firstPageCount = splitTd.positionList!.filter(p => p.pageNo === 0)
       .length
-    expect(splitPageCount).toBe(splitTd.value.length)
-    // 续页后续行（索引 6）位于续页且排在超高行之后
+    const secondPageCount = splitTd.positionList!.filter(p => p.pageNo === 1)
+      .length
+    expect(firstPageCount).toBeGreaterThan(0)
+    expect(secondPageCount).toBeGreaterThan(0)
+    expect(firstPageCount + secondPageCount).toBe(splitTd.value.length)
+    // 续页后续行（索引 6）位于续页且排在续排内容之后
     const nextTd = tableElement.trList![6].tdList[0]
     const nextPagePos = nextTd.positionList![0]
     expect(nextPagePos.pageNo).toBe(1)

@@ -77,8 +77,9 @@ export class TextControl implements IControlInstance {
       }
       preIndex = next
     }
-    // 向右查找
-    let nextIndex = startIndex + 1
+    // 向右查找：scanToOwner 内部从 index + 1 开始，必须从 startIndex 起查，
+    // 否则会漏掉光标右侧第一个 VALUE，Delete 后被误判为空值并插入占位符。
+    let nextIndex = startIndex
     while (nextIndex < elementList.length) {
       const next = scanToOwner(
         elementList,

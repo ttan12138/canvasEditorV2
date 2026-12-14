@@ -441,7 +441,16 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
       rangeManager.setRange(startIndex, endIndex)
       rangeManager.setBidiAffinity(bidiAffinity)
       const isShiftSelection = startIndex !== endIndex
-      position.setCursorPosition(positionList[anchorIndex])
+      const tableTd = isTable ? draw.getTd() : null
+      position.setCursorPosition(
+        tableTd
+          ? position.getTableCellPositionByValueIndex(
+              tableTd,
+              anchorIndex,
+              pointer.pageNo
+            )
+          : positionList[anchorIndex]
+      )
       // 更新只读状态
       isReadonly = draw.isReadonly()
       // 复选框

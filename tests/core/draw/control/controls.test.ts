@@ -176,6 +176,20 @@ describe('TextControl 文本控件', () => {
     expect(tc.keydown({ key: 'Backspace' } as KeyboardEvent)).toBe(1)
   })
 
+  it('keydown Delete 从 PREFIX 删除首字符后不插入占位符', () => {
+    const elementList = buildControlList('t1', ['打', '实'])
+    const element = { controlId: 't1', control: { type: ControlType.TEXT } } as any
+    const { control } = makeEnv({ elementList, element })
+    const addPlaceholder = vi.fn()
+    control.addPlaceholder = addPlaceholder
+    const tc = new TextControl(element, control)
+    control.getRange = () => ({ startIndex: 1, endIndex: 1 })
+    expect(tc.keydown({ key: 'Delete' } as KeyboardEvent)).toBe(1)
+    control.getRange = () => ({ startIndex: 1, endIndex: 1 })
+    expect(tc.getValue().map(v => v.value)).toEqual(['实'])
+    expect(addPlaceholder).not.toHaveBeenCalled()
+  })
+
   it('cut 选区删除', () => {
     const elementList = buildControlList('t1', ['a', 'b', 'c'])
     const element = { controlId: 't1', control: { type: ControlType.TEXT } } as any
