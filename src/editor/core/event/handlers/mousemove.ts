@@ -230,6 +230,9 @@ export function mousemove(evt: MouseEvent, host: CanvasEvent) {
       return
     }
     rangeManager.setRange(start, end)
+    // 拖拽可能把结构标记（POSTFIX/后置零宽）带入选区，收缩到控件 VALUE 区间，
+    // 否则会被误判为单占位符单元格整格选中而拦截粘贴。
+    rangeManager.shrinkBoundary()
     rangeManager.setBidiAffinity(bidiAffinity)
   }
   // 绘制

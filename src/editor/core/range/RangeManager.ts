@@ -18,7 +18,11 @@ import {
   RangeRowArray,
   RangeRowMap
 } from '../../interface/Range'
-import { getAnchorElement, isElementTraceDeleted } from '../../utils/element'
+import {
+  getAnchorElement,
+  getOutermostOwner,
+  isElementTraceDeleted
+} from '../../utils/element'
 import { Draw } from '../draw/Draw'
 import type { IRenderContext } from '../render/model/RenderContext'
 import { EventBus } from '../event/eventbus/EventBus'
@@ -734,91 +738,164 @@ export class RangeManager {
   public shrinkBoundary(context: IControlContext = {}) {
     const elementList = context.elementList || this.draw.getElementList()
     const range = context.range || this.getRange()
+    const before = { startIndex: range.startIndex, endIndex: range.endIndex }
+    const hasControlContent = elementList
+      .slice(Math.max(before.startIndex, 0), before.endIndex + 1)
+      .some(
+        el =>
+          el.controlComponent === ControlComponent.PLACEHOLDER ||
+          el.controlComponent === ControlComponent.VALUE
+      )
+    this.shrinkBoundaryInternal(context)
+    if (hasControlContent) {
+      const from = Math.max(Math.min(before.startIndex, range.startIndex) - 1, 0)
+      const to = Math.min(
+        Math.max(before.endIndex, range.endIndex) + 2,
+        elementList.length
+      )
+      console.log(
+        '[pasteDebug] shrink ' +
+          JSON.stringify({
+            before,
+            after: { startIndex: range.startIndex, endIndex: range.endIndex },
+            elements: elementList.slice(from, to).map((el, i) => ({
+              index: from + i,
+              component: el.controlComponent,
+              value: String(el.value ?? '').slice(0, 10),
+              controlId: el.controlId
+            }))
+          })
+      )
+    }
+  }
+
+  private shrinkBoundaryInternal(context: IControlContext = {}) {
+    const elementList = context.elementList || this.draw.getElementList()
+    const range = context.range || this.getRange()
     const { startIndex, endIndex } = range
     if (!~startIndex && !~endIndex) return
     const startElement = elementList[startIndex]
     const endElement = elementList[endIndex]
-    if (startIndex === endIndex) {
-      if (startElement.controlComponent === ControlComponent.PLACEHOLDER) {
-        // 找到第一个placeholder字符
-        let index = startIndex - 1
-        while (index > 0) {
-          const preElement = elementList[index]
-          if (
-            preElement.controlId !== startElement.controlId ||
-            preElement.controlComponent === ControlComponent.PREFIX ||
-            preElement.controlComponent === ControlComponent.PRE_TEXT
-          ) {
-            range.startIndex = index
-            range.endIndex = index
-            break
-          }
-          index--
+    const isCollapsed = startIndex === endIndex
+    const ownerId =
+      getOutermostOwner(elementList, startIndex) ||
+      getOutermostOwner(elementList, endIndex) ||
+      startElement?.controlId ||
+      endElement?.controlId
+    if (!ownerId) return
+    const isValue = (el?: IElement) =>
+      !!el &&
+      el.controlId === ownerId &&
+      el.controlComponent === ControlComponent.VALUE &&
+      !isElementTraceDeleted(el)
+    const findValue = (from: number, direction: 1 | -1): number => {
+      let index = from
+      while (index >= 0 && index < elementList.length) {
+        const el = elementList[index]
+        if (el.controlId && el.controlId !== ownerId) break
+        if (
+          direction === 1 &&
+          (el.controlComponent === ControlComponent.POSTFIX ||
+            el.controlComponent === ControlComponent.POST_TEXT)
+        ) {
+          break
         }
+        if (
+          direction === -1 &&
+          (el.controlComponent === ControlComponent.PREFIX ||
+            el.controlComponent === ControlComponent.PRE_TEXT)
+        ) {
+          break
+        }
+        if (isValue(el)) return index
+        index += direction
       }
-    } else {
-      // 首、尾为占位符时，收缩到最后一个前缀字符后
+      return -1
+    }
+    // 折叠光标只做边界归位，不能扩展成选区，否则下一次输入会把已输入内容替换掉。
+    if (isCollapsed) {
       if (
-        startElement.controlComponent === ControlComponent.PLACEHOLDER ||
-        endElement.controlComponent === ControlComponent.PLACEHOLDER
+        startElement?.controlComponent === ControlComponent.PLACEHOLDER ||
+        (!startElement?.value &&
+          startElement?.controlComponent === ControlComponent.PREFIX)
       ) {
-        let index = endIndex - 1
-        while (index > 0) {
-          const preElement = elementList[index]
-          if (
-            preElement.controlId !== endElement.controlId ||
-            preElement.controlComponent === ControlComponent.PREFIX ||
-            preElement.controlComponent === ControlComponent.PRE_TEXT
-          ) {
-            range.startIndex = index
-            range.endIndex = index
-            return
-          }
-          index--
-        }
-      }
-      // 向右查找到第一个Value
-      if (startElement.controlComponent === ControlComponent.PREFIX) {
-        let index = startIndex + 1
-        while (index < elementList.length) {
-          const nextElement = elementList[index]
-          if (
-            nextElement.controlId !== startElement.controlId ||
-            nextElement.controlComponent === ControlComponent.VALUE
-          ) {
-            range.startIndex = index - 1
-            break
-          } else if (
-            nextElement.controlComponent === ControlComponent.PLACEHOLDER
-          ) {
-            range.startIndex = index - 1
-            range.endIndex = index - 1
-            return
-          }
-          index++
-        }
-      }
-      // 向左查找到第一个Value
-      if (endElement.controlComponent !== ControlComponent.VALUE) {
         let index = startIndex - 1
         while (index > 0) {
           const preElement = elementList[index]
           if (
-            preElement.controlId !== startElement.controlId ||
-            preElement.controlComponent === ControlComponent.VALUE
+            preElement.controlId !== ownerId ||
+            preElement.controlComponent === ControlComponent.PREFIX ||
+            preElement.controlComponent === ControlComponent.PRE_TEXT ||
+            (preElement.value && preElement.value !== ZERO)
           ) {
-            range.startIndex = index
             break
-          } else if (
-            preElement.controlComponent === ControlComponent.PLACEHOLDER
-          ) {
-            range.startIndex = index
-            range.endIndex = index
-            return
           }
           index--
         }
+        range.startIndex = index
+        range.endIndex = index
       }
+      if (startElement?.controlComponent === ControlComponent.PREFIX) {
+        const index = findValue(startIndex + 1, 1)
+        if (index !== -1) {
+          range.startIndex = index
+          range.endIndex = index
+        }
+      }
+      return
+    }
+    // 优先收缩到 VALUE 区间：PLACEHOLDER 只是空值提示，
+    // 老数据中可能与 VALUE 并存，不能让它把真实选区吞掉。
+    const valueIndexList: number[] = []
+    for (let i = Math.max(startIndex, 0); i <= endIndex; i++) {
+      if (isValue(elementList[i])) valueIndexList.push(i)
+    }
+    if (valueIndexList.length) {
+      let startIndex = valueIndexList[0] - 1
+      // 老数据可能残留 PLACEHOLDER 在 VALUE 前，锚点回退到它之前的结构元素，
+      // 让选区从前缀开始，避免把占位符当作可选内容。
+      while (
+        startIndex > 0 &&
+        elementList[startIndex]?.controlComponent === ControlComponent.PLACEHOLDER
+      ) {
+        startIndex--
+      }
+      range.startIndex = Math.max(startIndex, 0)
+      range.endIndex = valueIndexList[valueIndexList.length - 1]
+      return
+    }
+    if (
+      startElement?.controlComponent === ControlComponent.PLACEHOLDER ||
+      endElement?.controlComponent === ControlComponent.PLACEHOLDER
+    ) {
+      let index = endIndex - 1
+      while (index > 0) {
+        const preElement = elementList[index]
+        if (
+          preElement.controlId !== ownerId ||
+          preElement.controlComponent === ControlComponent.PREFIX ||
+          preElement.controlComponent === ControlComponent.PRE_TEXT ||
+          (preElement.value && preElement.value !== ZERO)
+        ) {
+          break
+        }
+        index--
+      }
+      range.startIndex = index
+      range.endIndex = index
+      return
+    }
+    if (startElement?.controlComponent === ControlComponent.PREFIX) {
+      const index = findValue(startIndex + 1, 1)
+      if (index !== -1) {
+        range.startIndex = index - 1
+        range.endIndex = index
+      }
+      return
+    }
+    if (endElement?.controlComponent !== ControlComponent.VALUE) {
+      const index = findValue(startIndex - 1, -1)
+      if (index !== -1) range.startIndex = index
     }
   }
 

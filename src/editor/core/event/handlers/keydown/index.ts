@@ -16,14 +16,23 @@ import { end } from './end'
 export function keydown(evt: KeyboardEvent, host: CanvasEvent) {
   if (host.isComposing) return
   const draw = host.getDraw()
-  // 单占位符单元格内容已全选时禁止进一步编辑（删除、移动光标、粘贴等），
-  // 仅保留复制与 ESC 退出态
-  if (draw.getControl().isSinglePlaceholderCellAllSelected()) {
-    const isCopy = isMod(evt) && evt.key.toLocaleLowerCase() === KeyMap.C
-    if (!isCopy && evt.key !== KeyMap.ESC) {
+  // 单占位符单元格内容已全选时禁止删除、移动光标等编辑，
+  // 保留复制、粘贴（由粘贴链路替换为 VALUE）与 ESC 退出态
+  if (draw.getControl().isSinglePlaceholderCellObjectSelected()) {
+    const key = evt.key.toLocaleLowerCase()
+    const isCopy = isMod(evt) && key === KeyMap.C
+    const isPaste = isMod(evt) && key === KeyMap.V
+    if (!isCopy && !isPaste && evt.key !== KeyMap.ESC) {
+      console.log(
+        '[pasteDebug] keydownBlocked ' + JSON.stringify({ key: evt.key })
+      )
       evt.preventDefault()
       return
     }
+    console.log(
+      '[pasteDebug] keydownAllowed ' +
+        JSON.stringify({ key: evt.key, isCopy, isPaste })
+    )
   }
   // 键盘事件逻辑分发
   if (evt.key === KeyMap.Backspace) {

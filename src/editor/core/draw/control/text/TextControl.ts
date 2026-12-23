@@ -126,6 +126,22 @@ export class TextControl implements IControlInstance {
     const { startIndex, endIndex } = range
     const draw = this.control.getDraw()
     const startElement = elementList[startIndex]
+    console.log(
+      '[pasteDebug] setValue ' +
+        JSON.stringify({
+          dataLength: data.length,
+          dataTypes: data.map(el => el.type || 'text'),
+          range: { startIndex, endIndex },
+          elements: elementList
+            .slice(Math.max(startIndex - 1, 0), endIndex + 2)
+            .map((el, i) => ({
+              index: Math.max(startIndex - 1, 0) + i,
+              component: el.controlComponent,
+              value: String(el.value ?? '').slice(0, 10),
+              controlId: el.controlId
+            }))
+        })
+    )
     // 选区跨内层段时，连同内层一起替换。若内层处于 active 先销毁
     const activeControl = this.control.getActiveControl()
     const activeElement = activeControl?.getElement()

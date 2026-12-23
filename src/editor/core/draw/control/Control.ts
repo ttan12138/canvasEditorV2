@@ -2011,20 +2011,17 @@ export class Control {
     )
     if (!td?.value?.length) return null
     const controlIds = new Set<string>()
-    // 占位符无值时为 PLACEHOLDER，有值时为 VALUE，二者都视为有效占位符内容；
+    // 占位符无值时为 PLACEHOLDER，有值时为 VALUE；老数据中二者可能并存，
+    // 此时只以 VALUE 为内容边界，避免残留占位符触发“整格选中”而拦截粘贴。
     // CHECKBOX/RADIO 等其它控件不属于此场景。
-    let hasPlaceholderOrValue = false
-    let firstContentIndex = -1
-    let lastContentIndex = -1
+    const placeholderIndexList: number[] = []
+    const valueIndexList: number[] = []
     for (let i = 0; i < td.value.length; i++) {
       const element = td.value[i]
-      if (
-        element.controlComponent === ControlComponent.PLACEHOLDER ||
-        element.controlComponent === ControlComponent.VALUE
-      ) {
-        hasPlaceholderOrValue = true
-        if (firstContentIndex < 0) firstContentIndex = i
-        lastContentIndex = i
+      if (element.controlComponent === ControlComponent.PLACEHOLDER) {
+        placeholderIndexList.push(i)
+      } else if (element.controlComponent === ControlComponent.VALUE) {
+        valueIndexList.push(i)
       }
       if (!element.controlId) {
         if (element.value && element.value !== ZERO) return null
@@ -2032,7 +2029,22 @@ export class Control {
       }
       controlIds.add(element.controlId)
     }
-    if (!hasPlaceholderOrValue || controlIds.size !== 1) return null
+    const contentIndexList = valueIndexList.length
+      ? valueIndexList
+      : placeholderIndexList
+    if (!contentIndexList.length || controlIds.size !== 1) return null
+    const firstContentIndex = contentIndexList[0]
+    const lastContentIndex = contentIndexList[contentIndexList.length - 1]
+    console.log(
+      '[pasteDebug] tdInfo ' +
+        JSON.stringify({
+          placeholderIndexList,
+          valueIndexList,
+          contentIndexList,
+          contentStartIndex: Math.max(firstContentIndex - 1, 0),
+          contentEndIndex: lastContentIndex
+        })
+    )
     return {
       tableId: context.tableId,
       trIndex: context.trIndex ?? td.trIndex ?? 0,
@@ -2046,10 +2058,31 @@ export class Control {
     }
   }
 
+  /** 仅判断“整格对象选中”，文本选区完整覆盖内容不算 */
+  public isSinglePlaceholderCellObjectSelected(): boolean {
+    const info = this.getSinglePlaceholderTdInfo()
+    if (!info) return false
+    const cellSelection = this.draw.getRange().getCellSelection()
+    return !!(
+      cellSelection &&
+      cellSelection.tableId === info.tableId &&
+      cellSelection.startTrIndex === info.trIndex &&
+      cellSelection.startTdIndex === info.tdIndex &&
+      cellSelection.endTrIndex === info.trIndex &&
+      cellSelection.endTdIndex === info.tdIndex
+    )
+  }
+
   /** 当前选区是否完整覆盖“单占位符单元格”的全部内容 */
   public isSinglePlaceholderCellAllSelected(): boolean {
     const info = this.getSinglePlaceholderTdInfo()
-    if (!info) return false
+    if (!info) {
+      console.log('[pasteDebug] allSelected ' + JSON.stringify({
+        result: false,
+        reason: 'noInfo'
+      }))
+      return false
+    }
     const cellSelection = this.draw.getRange().getCellSelection()
     if (
       cellSelection &&
@@ -2059,6 +2092,11 @@ export class Control {
       cellSelection.endTrIndex === info.trIndex &&
       cellSelection.endTdIndex === info.tdIndex
     ) {
+      console.log('[pasteDebug] allSelected ' + JSON.stringify({
+        result: true,
+        reason: 'cellSelection',
+        info
+      }))
       return true
     }
     const range = this.draw.getRange().getRange()
@@ -2075,6 +2113,20 @@ export class Control {
           range.startTrIndex !== info.trIndex) ||
         (range.endTrIndex !== undefined && range.endTrIndex !== info.trIndex)
       ) {
+        console.log('[pasteDebug] allSelected ' + JSON.stringify({
+          result: false,
+          reason: 'contextMismatch',
+          info,
+          range: {
+            startIndex: range.startIndex,
+            endIndex: range.endIndex,
+            tableId: range.tableId,
+            startTdIndex: range.startTdIndex,
+            endTdIndex: range.endTdIndex,
+            startTrIndex: range.startTrIndex,
+            endTrIndex: range.endTrIndex
+          }
+        }))
         return false
       }
     }
@@ -2082,11 +2134,23 @@ export class Control {
     // 区间为准；老调用方可能没有 content 字段，回退到整格索引保持兼容。
     const contentStartIndex = info.contentStartIndex ?? info.startIndex
     const contentEndIndex = info.contentEndIndex ?? info.endIndex
-    return (
+    const result =
       range.startIndex >= 0 &&
       range.startIndex <= contentStartIndex &&
-      range.endIndex >= contentEndIndex
-    )
+      // 只有恰好覆盖到最后一个 VALUE 才算整格内容全选；
+      // 拖拽多带到 POSTFIX/后置零宽时不拦截，交给选区收缩处理。
+      range.endIndex === contentEndIndex
+    console.log('[pasteDebug] allSelected ' + JSON.stringify({
+      result,
+      reason: 'range',
+      info,
+      range: {
+        startIndex: range.startIndex,
+        endIndex: range.endIndex,
+        tableId: range.tableId
+      }
+    }))
+    return result
   }
 
   // ============ 需求 4/5：按 placeholder 查找并替换控件值 ============

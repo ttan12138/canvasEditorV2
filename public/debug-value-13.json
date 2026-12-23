@@ -1,0 +1,1189 @@
+{
+  "version": "1.3.0",
+  "data": {
+    "header": [
+      {
+        "value": "第一人民医院",
+        "size": 32,
+        "rowFlex": "center"
+      },
+      {
+        "value": "\n门诊病历",
+        "size": 18,
+        "rowFlex": "center"
+      },
+      {
+        "value": "\n",
+        "type": "separator",
+        "width": 674
+      },
+      {
+        "value": "",
+        "type": "control",
+        "control": {
+          "conceptId": "hdr-ph",
+          "type": "text",
+          "value": [],
+          "placeholder": "区域占位符"
+        }
+      }
+    ],
+    "main": [
+      {
+        "value": "",
+        "type": "table",
+        "trList": [
+          {
+            "height": 32,
+            "tdList": [
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              }
+            ],
+            "minHeight": 32
+          },
+          {
+            "height": 837,
+            "tdList": [
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": [
+                  {
+                    "value": "asddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddasddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddః\n\n\n\n\n\n\n\n、\n\n\n\n\n\n\n\n\n\n\n\n"
+                  }
+                ]
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              }
+            ],
+            "minHeight": 32
+          },
+          {
+            "height": 124,
+            "tdList": [
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": [
+                  {
+                    "value": "",
+                    "type": "control",
+                    "control": {
+                      "type": "text",
+                      "value": [
+                        {
+                          "value": "啊撒大声地asddddddddddddddddddddddddddddddddddddddddddddd223234243仨"
+                        }
+                      ],
+                      "placeholder": "_ZHUBANJISHI_",
+                      "prefix": "​",
+                      "postfix": "​",
+                      "imageControl": false,
+                      "imageDraggable": false,
+                      "imageCanDelete": false,
+                      "imageResizable": false,
+                      "imageSwappable": false,
+                      "imagePasteEnabled": false,
+                      "imageCountConfigs": [
+                        {
+                          "count": 1
+                        },
+                        {
+                          "count": 2
+                        },
+                        {
+                          "count": 3
+                        },
+                        {
+                          "count": 4
+                        },
+                        {
+                          "count": 5
+                        },
+                        {
+                          "count": 6
+                        },
+                        {
+                          "count": 7
+                        },
+                        {
+                          "count": 8
+                        },
+                        {
+                          "count": 9
+                        },
+                        {
+                          "count": 10
+                        }
+                      ],
+                      "imageCaptionStyle": {
+                        "color": "#000000",
+                        "backgroundColor": "#000000"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": [
+                  {
+                    "value": "",
+                    "type": "control",
+                    "control": {
+                      "type": "text",
+                      "value": [
+                        {
+                          "value": "打实"
+                        }
+                      ],
+                      "placeholder": "_BREAST_",
+                      "prefix": "​",
+                      "postfix": "​",
+                      "imageControl": false,
+                      "imageDraggable": false,
+                      "imageCanDelete": false,
+                      "imageResizable": false,
+                      "imageSwappable": false,
+                      "imagePasteEnabled": false,
+                      "imageCountConfigs": [
+                        {
+                          "count": 1
+                        },
+                        {
+                          "count": 2
+                        },
+                        {
+                          "count": 3
+                        },
+                        {
+                          "count": 4
+                        },
+                        {
+                          "count": 5
+                        },
+                        {
+                          "count": 6
+                        },
+                        {
+                          "count": 7
+                        },
+                        {
+                          "count": 8
+                        },
+                        {
+                          "count": 9
+                        },
+                        {
+                          "count": 10
+                        }
+                      ],
+                      "imageCaptionStyle": {
+                        "color": "#000000",
+                        "backgroundColor": "#000000"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": [
+                  {
+                    "value": "",
+                    "type": "control",
+                    "control": {
+                      "type": "text",
+                      "value": [
+                        {
+                          "value": "啊撒大声地啊实打实大大2点323点3点3洒水"
+                        }
+                      ],
+                      "placeholder": "_IMAGE_",
+                      "prefix": "​",
+                      "postfix": "​",
+                      "imageControl": false,
+                      "imageDraggable": false,
+                      "imageCanDelete": false,
+                      "imageResizable": false,
+                      "imageSwappable": false,
+                      "imagePasteEnabled": false,
+                      "imageCountConfigs": [
+                        {
+                          "count": 1
+                        },
+                        {
+                          "count": 2
+                        },
+                        {
+                          "count": 3
+                        },
+                        {
+                          "count": 4
+                        },
+                        {
+                          "count": 5
+                        },
+                        {
+                          "count": 6
+                        },
+                        {
+                          "count": 7
+                        },
+                        {
+                          "count": 8
+                        },
+                        {
+                          "count": 9
+                        },
+                        {
+                          "count": 10
+                        }
+                      ],
+                      "imageCaptionStyle": {
+                        "color": "#000000",
+                        "backgroundColor": "#000000"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "minHeight": 32
+          },
+          {
+            "height": 32,
+            "tdList": [
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              }
+            ],
+            "minHeight": 32
+          },
+          {
+            "height": 32,
+            "tdList": [
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              },
+              {
+                "colspan": 1,
+                "rowspan": 1,
+                "value": []
+              }
+            ],
+            "minHeight": 32
+          }
+        ],
+        "translateX": 0,
+        "width": 674,
+        "height": 1057,
+        "colgroup": [
+          {
+            "width": 224.66666666666666
+          },
+          {
+            "width": 224.66666666666666
+          },
+          {
+            "width": 224.66666666666666
+          }
+        ]
+      }
+    ],
+    "footer": [
+      {
+        "value": "canvas-editor",
+        "size": 12
+      },
+      {
+        "value": "",
+        "type": "control",
+        "control": {
+          "conceptId": "ftr-ph",
+          "type": "text",
+          "value": [],
+          "placeholder": "区域占位符"
+        }
+      }
+    ],
+    "graffiti": []
+  },
+  "options": {
+    "mode": "form",
+    "locale": "zhCN",
+    "defaultType": "TEXT",
+    "defaultColor": "#000000",
+    "defaultFont": "Microsoft YaHei",
+    "defaultSize": 16,
+    "minSize": 5,
+    "maxSize": 72,
+    "defaultRowMargin": 1,
+    "defaultBasicRowMarginHeight": 8,
+    "defaultTabWidth": 32,
+    "defaultDirection": "ltr",
+    "width": 794,
+    "height": 1123,
+    "scale": 1,
+    "pageGap": 20,
+    "underlineColor": "#000000",
+    "strikeoutColor": "#FF0000",
+    "rangeAlpha": 0.6,
+    "rangeColor": "#AECBFA",
+    "rangeMinWidth": 5,
+    "searchMatchAlpha": 0.6,
+    "searchMatchColor": "#FFFF00",
+    "searchNavigateMatchColor": "#AAD280",
+    "highlightAlpha": 0.6,
+    "highlightMarginHeight": 8,
+    "resizerColor": "#4182D9",
+    "resizerSize": 5,
+    "marginIndicatorSize": 35,
+    "marginIndicatorColor": "#BABABA",
+    "margins": [
+      50,
+      60,
+      50,
+      60
+    ],
+    "pageMode": "paging",
+    "pageLayout": "single",
+    "renderMode": "speed",
+    "defaultHyperlinkColor": "#0000FF",
+    "paperDirection": "vertical",
+    "inactiveAlpha": 0.6,
+    "historyMaxRecordCount": 100,
+    "historyRecordEditableOnly": false,
+    "wordBreak": "break-word",
+    "hangPunctuation": false,
+    "incrementalCompute": true,
+    "printPixelRatio": 3,
+    "maskMargin": [
+      60,
+      0,
+      30,
+      0
+    ],
+    "letterClass": [
+      "A-Za-z"
+    ],
+    "contextMenuDisableKeys": [],
+    "shortcutDisableKeys": [],
+    "scrollContainerSelector": "",
+    "pageOuterSelectionDisable": false,
+    "bodyRenderScale": 1,
+    "backend": "canvas",
+    "lab": {
+      "incrementalCompute": true
+    },
+    "trace": {
+      "disabled": true,
+      "insertColor": "#2B5CE6",
+      "deleteColor": "#E03F3F",
+      "author": "游客1",
+      "lineWidth": 2
+    },
+    "watermark": {
+      "data": "",
+      "type": "text",
+      "width": 0,
+      "height": 0,
+      "color": "#AEB5C0",
+      "opacity": 0.3,
+      "size": 120,
+      "font": "Microsoft YaHei",
+      "repeat": false,
+      "gap": [
+        10,
+        10
+      ],
+      "numberType": "arabic",
+      "layer": "bottom"
+    },
+    "pageNumber": {
+      "bottom": 60,
+      "size": 12,
+      "font": "Microsoft YaHei",
+      "color": "#000000",
+      "rowFlex": "center",
+      "format": "",
+      "numberType": "arabic",
+      "disabled": true,
+      "startPageNo": 1,
+      "fromPageNo": 0,
+      "maxPageNo": null
+    },
+    "placeholder": {
+      "data": "请输入正文",
+      "color": "#DCDFE6",
+      "opacity": 1,
+      "size": 16,
+      "font": "Microsoft YaHei",
+      "maxLength": -1
+    },
+    "zone": {
+      "tipDisabled": false
+    },
+    "ruleContext": {},
+    "table": {
+      "tdPadding": [
+        0,
+        5,
+        0,
+        5
+      ],
+      "childTableTdPadding": [
+        0,
+        -10,
+        0,
+        0
+      ],
+      "defaultTrMinHeight": 20,
+      "defaultColMinWidth": 20,
+      "defaultBorderColor": "#000000",
+      "cellSelectZone": 5,
+      "overflow": false,
+      "blockMargin": 0
+    },
+    "header": {
+      "top": 15,
+      "inactiveAlpha": 1,
+      "maxHeightRadio": "half",
+      "disabled": false,
+      "editable": true,
+      "disabledPages": []
+    },
+    "footer": {
+      "bottom": 15,
+      "inactiveAlpha": 1,
+      "maxHeightRadio": "half",
+      "disabled": false,
+      "editable": true,
+      "disabledPages": []
+    },
+    "control": {
+      "placeholderColor": "#9c9b9b",
+      "bracketColor": "#000000",
+      "prefix": "{",
+      "postfix": "}",
+      "borderWidth": 1,
+      "borderColor": "#000000",
+      "activeBackgroundColor": "",
+      "disabledBackgroundColor": "",
+      "existValueBackgroundColor": "",
+      "noValueBackgroundColor": "",
+      "errorBackgroundColor": "#FFECE8"
+    },
+    "checkbox": {
+      "width": 14,
+      "height": 14,
+      "gap": 5,
+      "lineWidth": 1,
+      "fillStyle": "#ffffff",
+      "strokeStyle": "#000000",
+      "checkFillStyle": "#5175f4",
+      "checkStrokeStyle": "#5175f4",
+      "checkMarkColor": "#ffffff",
+      "markType": "check",
+      "verticalAlign": "bottom"
+    },
+    "radio": {
+      "width": 14,
+      "height": 14,
+      "gap": 5,
+      "lineWidth": 1,
+      "fillStyle": "#5175f4",
+      "strokeStyle": "#000000",
+      "verticalAlign": "bottom"
+    },
+    "cursor": {
+      "width": 1,
+      "color": "#000000",
+      "dragWidth": 2,
+      "dragColor": "#0000FF",
+      "dragFloatImageDisabled": false
+    },
+    "title": {
+      "defaultFirstSize": 26,
+      "defaultSecondSize": 24,
+      "defaultThirdSize": 22,
+      "defaultFourthSize": 20,
+      "defaultFifthSize": 18,
+      "defaultSixthSize": 16
+    },
+    "group": {
+      "opacity": 0.1,
+      "backgroundColor": "#E99D00",
+      "activeOpacity": 0.5,
+      "activeBackgroundColor": "#E99D00",
+      "disabled": false,
+      "deletable": true
+    },
+    "pageBreak": {
+      "font": "Microsoft YaHei",
+      "fontSize": 12,
+      "lineDash": [
+        3,
+        1
+      ]
+    },
+    "background": {
+      "color": "#FFFFFF",
+      "image": "",
+      "size": "cover",
+      "repeat": "no-repeat",
+      "applyPageNumbers": []
+    },
+    "lineBreak": {
+      "disabled": true,
+      "color": "#CCCCCC",
+      "lineWidth": 1.5
+    },
+    "whiteSpace": {
+      "disabled": true,
+      "color": "#CCCCCC",
+      "radius": 1
+    },
+    "separator": {
+      "lineWidth": 1,
+      "strokeStyle": "#000000"
+    },
+    "lineNumber": {
+      "size": 12,
+      "font": "Microsoft YaHei",
+      "color": "#000000",
+      "disabled": true,
+      "right": 20,
+      "type": "continuity"
+    },
+    "pageBorder": {
+      "color": "#000000",
+      "lineWidth": 1,
+      "padding": [
+        0,
+        5,
+        0,
+        5
+      ],
+      "disabled": true
+    },
+    "badge": {
+      "top": 0,
+      "left": 5
+    },
+    "modeRule": {
+      "print": {
+        "imagePreviewerDisabled": false,
+        "backgroundDisabled": false,
+        "filterEmptyControl": true,
+        "areaHideDisabled": false
+      },
+      "readonly": {
+        "imagePreviewerDisabled": false
+      },
+      "form": {
+        "controlDeletableDisabled": true
+      }
+    },
+    "graffiti": {
+      "defaultLineColor": "#000000",
+      "defaultLineWidth": 2
+    },
+    "label": {
+      "defaultColor": "#1976d2",
+      "defaultBackgroundColor": "#e3f2fd",
+      "defaultBorderRadius": 4,
+      "defaultPadding": [
+        4,
+        4,
+        4,
+        4
+      ]
+    },
+    "imgCaption": {
+      "color": "#666666",
+      "font": "Microsoft YaHei",
+      "size": 12,
+      "top": 0
+    },
+    "list": {
+      "inheritStyle": false
+    },
+    "magnifier": {
+      "disabled": true,
+      "size": 120,
+      "zoom": 2,
+      "borderColor": "#efefef"
+    },
+    "accessibility": {
+      "disabled": true
+    },
+    "column": {
+      "count": 1,
+      "gap": 20,
+      "separator": false,
+      "separatorColor": "#000000",
+      "separatorWidth": 1
+    },
+    "ruler": {
+      "disabled": true,
+      "height": 26
+    },
+    "hint": {
+      "disabled": true,
+      "backgroundColor": "#fff",
+      "color": "#000000",
+      "fontSize": 12,
+      "maxWidth": 280
+    },
+    "spellcheck": {
+      "disabled": true,
+      "color": "#FF0000"
+    },
+    "annotation": {
+      "color": "",
+      "backgroundColor": "",
+      "font": "",
+      "size": 0
+    },
+    "focusPlaceholder": {
+      "placeholder": "",
+      "modes": [],
+      "isFocus": true
+    },
+    "placeholderStyleSync": [],
+    "defaultPlaceholderKeys": [
+      {
+        "category": "A. 患者基本信息",
+        "items": [
+          {
+            "value": "_PATNAME_",
+            "description": "姓名"
+          },
+          {
+            "value": "_PATCODE_",
+            "description": "病人号"
+          },
+          {
+            "value": "_PATSEX_",
+            "description": "性别"
+          },
+          {
+            "value": "_PATAGE_",
+            "description": "年龄"
+          },
+          {
+            "value": "_PATBIRTH_",
+            "description": "出生日期"
+          },
+          {
+            "value": "_PATDIVISION_",
+            "description": "科室病区"
+          },
+          {
+            "value": "_IDCARD_",
+            "description": "身份证"
+          },
+          {
+            "value": "_CHECKPART_",
+            "description": "检查部位"
+          },
+          {
+            "value": "_EXAMMETHOD_",
+            "description": "检查方法"
+          },
+          {
+            "value": "_EXAMITEM_",
+            "description": "检查项目"
+          },
+          {
+            "value": "_EXAMCODE_",
+            "description": "检查号"
+          },
+          {
+            "value": "_ACCNUM_",
+            "description": "登记号"
+          },
+          {
+            "value": "_OUTPATNO_",
+            "description": "门诊号"
+          },
+          {
+            "value": "_INPATNO_",
+            "description": "住院号"
+          },
+          {
+            "value": "_OUTPATIENTNO_",
+            "description": "门诊号"
+          },
+          {
+            "value": "_EIPPATCODE_",
+            "description": "EIP编码"
+          },
+          {
+            "value": "_CLINICALDIAG_",
+            "description": "临床诊断"
+          },
+          {
+            "value": "_REFERINGDEPART_",
+            "description": "申请科室"
+          },
+          {
+            "value": "_SICKBEDNO_",
+            "description": "床号"
+          },
+          {
+            "value": "_ZHUBANJISHI_",
+            "description": "主治医师"
+          },
+          {
+            "value": "_CHECKDATE_",
+            "description": "检查日期"
+          },
+          {
+            "value": "_STUDYFLOWTID_",
+            "description": "检查流水TID"
+          },
+          {
+            "value": "_STUDYUID_",
+            "description": "UID"
+          },
+          {
+            "value": "_REPORTSERIESNAME_",
+            "description": "项目名"
+          },
+          {
+            "value": "_MRSERIES_",
+            "description": "序列名"
+          }
+        ]
+      },
+      {
+        "category": "B. 报告正文/诊断",
+        "items": [
+          {
+            "value": "_BEHAVIOR_",
+            "description": "表现所见 / 可编辑行为字段（editKeys 白名单）"
+          },
+          {
+            "value": "_DIAGRESULT_",
+            "description": "印象诊断"
+          },
+          {
+            "value": "_CODEDBEHAVIOR_",
+            "description": "结构化表现"
+          },
+          {
+            "value": "_CODEDDIAGRESULT_",
+            "description": "结构化诊断"
+          },
+          {
+            "value": "_EXAMDES_",
+            "description": "检查描述"
+          },
+          {
+            "value": "_ADVICE_",
+            "description": "建议"
+          },
+          {
+            "value": "_DISEASE_",
+            "description": "疾病"
+          },
+          {
+            "value": "_OBTAINFINDINGS_",
+            "description": "取材所见"
+          },
+          {
+            "value": "_FSRESULTS_",
+            "description": "冰冻结果"
+          }
+        ]
+      },
+      {
+        "category": "C. 医生/审核/签名",
+        "items": [
+          {
+            "value": "_REPORTDOCTOR_",
+            "description": "报告医生 / 报告医生姓名"
+          },
+          {
+            "value": "_VERIFYDOCTOR_",
+            "description": "审核医生 / 审核医生姓名"
+          },
+          {
+            "value": "_REPORTDOCTORSIG_",
+            "description": "报告医生签名 / 报告医生电子签章"
+          },
+          {
+            "value": "_VERIFYDOCTORSIG_",
+            "description": "审核医生签名（图）/ 审核医生电子签章"
+          },
+          {
+            "value": "_VERIFY_DOCTOR_PASSED1_",
+            "description": "一审医生"
+          },
+          {
+            "value": "_VERIFY_DOCTORSIG_PASSED1_",
+            "description": "一审签名"
+          },
+          {
+            "value": "_VERIFY_DATETIME_PASSED1_",
+            "description": "一审日期"
+          },
+          {
+            "value": "_VERIFY_DOCTOR_PASSED2_",
+            "description": "二审医生"
+          },
+          {
+            "value": "_VERIFY_DOCTORSIG_PASSED2_",
+            "description": "二审签名"
+          },
+          {
+            "value": "_VERIFY_DATETIME_PASSED2_",
+            "description": "二审日期"
+          },
+          {
+            "value": "_REPORTDATE_",
+            "description": "报告时间 / 报告日期"
+          },
+          {
+            "value": "_VERIFYDATE_",
+            "description": "审核时间 / 审核日期"
+          }
+        ]
+      },
+      {
+        "category": "D. 标签/质控",
+        "items": [
+          {
+            "value": "_REPORTTYPE_",
+            "description": "报告类型"
+          },
+          {
+            "value": "_REPORTQUALITY_",
+            "description": "报告质量"
+          },
+          {
+            "value": "_IMAGEQUALITY_",
+            "description": "图像质量"
+          },
+          {
+            "value": "_ISTEACHING_",
+            "description": "教学"
+          },
+          {
+            "value": "_ISTRACING_",
+            "description": "追踪"
+          },
+          {
+            "value": "_ISCRITICAL_",
+            "description": "危急值"
+          },
+          {
+            "value": "_ISINFECTIOUS_",
+            "description": "传染病"
+          },
+          {
+            "value": "_ISVERIFIEDPASSED_",
+            "description": "已修改"
+          },
+          {
+            "value": "_ISTEMPORARY_",
+            "description": "临时报告"
+          },
+          {
+            "value": "_USEAI_",
+            "description": "AI辅助"
+          },
+          {
+            "value": "_CRITICAL_",
+            "description": "危急值"
+          },
+          {
+            "value": "_CRITICALVALMARK_",
+            "description": "▲标记"
+          },
+          {
+            "value": "_CRITICALVALMARK__CHECKITEM_",
+            "description": "危急值 + 检查项"
+          },
+          {
+            "value": "_CHECKITEM_",
+            "description": "检查项"
+          },
+          {
+            "value": "_REPORTBODYPART_",
+            "description": "报告检查部位（多选）"
+          }
+        ]
+      },
+      {
+        "category": "E. 备注/评论",
+        "items": [
+          {
+            "value": "_REPORTNOTES_",
+            "description": "报告备注"
+          },
+          {
+            "value": "_BDSL_",
+            "description": "备注"
+          },
+          {
+            "value": "_BDSLNOTES_",
+            "description": "备注说明"
+          },
+          {
+            "value": "_BEHAVIORCOMMENTS_",
+            "description": "表现评论"
+          },
+          {
+            "value": "_DIAGRESULTCOMMENTS_",
+            "description": "诊断评论"
+          },
+          {
+            "value": "_CRITICALCOMMENTS_",
+            "description": "危急值评论"
+          },
+          {
+            "value": "_IMGCOMMENTS_",
+            "description": "图像评论"
+          },
+          {
+            "value": "_REPORTCOMMENTS_",
+            "description": "报告评论"
+          },
+          {
+            "value": "_IMAGEQUALITYNOTES_",
+            "description": "图像质量备注"
+          },
+          {
+            "value": "_REPORTQUALITYNOTES_",
+            "description": "报告质量备注"
+          },
+          {
+            "value": "_ISCRITICALNOTES_",
+            "description": "危急值备注"
+          }
+        ]
+      },
+      {
+        "category": "F. 病理 PIS 细胞学",
+        "items": [
+          {
+            "value": "_CERVIX_",
+            "description": "宫颈"
+          },
+          {
+            "value": "_BREAST_",
+            "description": "乳腺"
+          },
+          {
+            "value": "_PIS_SPEC_ADEQ_",
+            "description": "标本满意度"
+          },
+          {
+            "value": "_PIS_ADEQ_REASON_",
+            "description": "满意度原因"
+          },
+          {
+            "value": "_PIS_CELL_QTY_",
+            "description": "细胞量"
+          },
+          {
+            "value": "_PIS_INFLAM_REACT_",
+            "description": "炎症反应"
+          },
+          {
+            "value": "_CELL_ITEM_LZ_",
+            "description": "细胞项目LZ"
+          },
+          {
+            "value": "_CELL_ITEM_JG_",
+            "description": "细胞项目JG"
+          },
+          {
+            "value": "_CELL_ITEM_HS_",
+            "description": "细胞项目HS"
+          },
+          {
+            "value": "_MICRO_ITEM_DC_",
+            "description": "微生物DC"
+          },
+          {
+            "value": "_MICRO_ITEM_MJ_",
+            "description": "微生物MJ"
+          },
+          {
+            "value": "_MICRO_ITEM_NZJ_",
+            "description": "微生物NZJ"
+          },
+          {
+            "value": "_MICRO_ITEM_QGJ_",
+            "description": "微生物QGJ"
+          },
+          {
+            "value": "_MICRO_ITEM_FXJ_",
+            "description": "微生物FXJ"
+          },
+          {
+            "value": "_MICRO_ITEM_HPV_",
+            "description": "HPV"
+          },
+          {
+            "value": "_MICRO_ITEM_PZ_",
+            "description": "微生物PZ"
+          },
+          {
+            "value": "_MICRO_ITEM_LSRTZBD_",
+            "description": "微生物LSRTZBD"
+          }
+        ]
+      },
+      {
+        "category": "G. 图像/二维码/Logo",
+        "items": [
+          {
+            "value": "_IMAGE_",
+            "description": "图片"
+          },
+          {
+            "value": "_SCHEMATICIMAGE_",
+            "description": "示意图"
+          },
+          {
+            "value": "_KEYIMAGE_",
+            "description": "关键图像插入位，支持 count 横排、align；空选时 replaceText 清空"
+          },
+          {
+            "value": "_REPORTIMAGE_",
+            "description": "报告图像"
+          },
+          {
+            "value": "_QRCODE_",
+            "description": "条码/二维码图片，数据源为内存变量 _IMAGEQR_"
+          },
+          {
+            "value": "_BARCODE_",
+            "description": "条码"
+          },
+          {
+            "value": "_IMAGEQR_",
+            "description": "内存图片变量"
+          },
+          {
+            "value": "_EFILMQR_",
+            "description": "电子胶片二维码"
+          },
+          {
+            "value": "_EFILMURL_",
+            "description": "电子胶片地址"
+          },
+          {
+            "value": "_HOSPITALNAME_",
+            "description": "医院名称"
+          },
+          {
+            "value": "_HOSPITALLOGO_",
+            "description": "医院Logo"
+          }
+        ]
+      },
+      {
+        "category": "H. 电子签名",
+        "items": [
+          {
+            "value": "_ESIGTSBEHAVIOR_",
+            "description": "电子签名-表现时间戳"
+          },
+          {
+            "value": "_ESIGTSDIAGRESULT_",
+            "description": "电子签名-诊断时间戳"
+          },
+          {
+            "value": "_ESIGBEHAVIOR_",
+            "description": "电子签名-表现"
+          },
+          {
+            "value": "_ESIGDIAGRESULT_",
+            "description": "电子签名-诊断"
+          },
+          {
+            "value": "_ESIGCERTID_",
+            "description": "电子签名证书ID"
+          }
+        ]
+      },
+      {
+        "category": "I. 审核理由（HTML 标签形式 _XXX_...</_XXX_>）",
+        "items": [
+          {
+            "value": "_REVIEWREASON_",
+            "description": "审核不通过"
+          },
+          {
+            "value": "_TIMEOUTREASON_",
+            "description": "超时"
+          },
+          {
+            "value": "_RECALLREASON_",
+            "description": "召回"
+          }
+        ]
+      }
+    ],
+    "paragraphDrag": {
+      "disabled": true,
+      "color": "#BABABA"
+    },
+    "footnote": {
+      "size": 10,
+      "color": "#000000",
+      "lineColor": "#000000",
+      "lineWidth": 1,
+      "gap": 6
+    }
+  },
+  "conditions": []
+}

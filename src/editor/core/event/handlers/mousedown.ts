@@ -12,9 +12,33 @@ import { RadioControl } from '../../draw/control/radio/RadioControl'
 import { CanvasEvent } from '../CanvasEvent'
 import { setupControlImageSortDrag } from './controlImageDrag'
 import { getPagePointer } from '../pagePointer'
-import { IElement } from '../../../interface/Element'
+import type { IPagePointer } from '../pagePointer'
+import { IElement, IElementPosition } from '../../../interface/Element'
 import type { ITd } from '../../../interface/table/Td'
 import { Draw } from '../../draw/Draw'
+
+export function resolvePlainTextDragAnchor(
+  hitIndex: number,
+  cursorPosition: IElementPosition | null,
+  pointer: IPagePointer,
+  isEnabled: boolean
+): number {
+  if (!isEnabled || !cursorPosition || !~cursorPosition.index) return hitIndex
+  const cursorIndex = cursorPosition.index
+  // 命中字符左半边会返回「该字符之前」的下标；若按下点仍贴近当前光标右缘，
+  // 应以已有光标为拖拽锚点，否则从光标在字符右侧起拖会多选光标左侧字符。
+  if (hitIndex !== cursorIndex - 1 || hitIndex < 0) return hitIndex
+  const { leftTop, leftBottom, rightTop } = cursorPosition.coordinate
+  const caretX = rightTop[0]
+  const charWidth = Math.abs(caretX - leftTop[0])
+  const tolerance = Math.max(charWidth / 2, 4)
+  const isNearCaret =
+    pointer.x >= caretX - tolerance &&
+    pointer.x <= caretX + tolerance &&
+    pointer.y >= leftTop[1] &&
+    pointer.y <= leftBottom[1]
+  return isNearCaret ? cursorIndex : hitIndex
+}
 
 export function setRangeCache(host: CanvasEvent) {
   const draw = host.getDraw()
@@ -166,6 +190,28 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
       : isTable
         ? tdValueIndex!
         : index
+  const elementList = draw.getElementList()
+  let curElement = elementList[curIndex]
+  // 光标已在普通文本字符右侧时，按下点可能被命中为左侧字符的左半边，
+  // 此时沿用已有光标作为拖拽锚点，避免选区多带一个字符。
+  curIndex = resolvePlainTextDragAnchor(
+    curIndex,
+    position.getCursorPosition(),
+    pointer,
+    evt.button === MouseEventButton.LEFT &&
+      !evt.shiftKey &&
+      !isTable &&
+      !isTextBox &&
+      !isTextBoxObject &&
+      !isFootnote &&
+      !isImage &&
+      !isCheckbox &&
+      !isRadio &&
+      !isLabel &&
+      !curElement?.controlId &&
+      range.startIndex === range.endIndex
+  )
+  curElement = elementList[curIndex]
   // 记录选区开始位置
   host.mouseDownStartPosition = {
     ...positionResult,
@@ -173,9 +219,7 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
     x: pointer.x,
     y: pointer.y
   }
-  const elementList = draw.getElementList()
   const positionList = position.getPositionList()
-  let curElement = elementList[curIndex]
   // 需求 8.4 / 8.4.2：解析「最外层」表格单元格。
   // 点击子表占位符网格时，getTd() 会落在内层子表 td（无 hasChild），
   // 需回溯到外层 hasChild 单元格（tablePath[0]）才能正确触发对话框 / 拾取。

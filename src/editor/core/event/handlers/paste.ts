@@ -159,7 +159,18 @@ export function pasteImage(host: CanvasEvent, file: File | Blob) {
 export function pasteByEvent(host: CanvasEvent, evt: ClipboardEvent) {
   const draw = host.getDraw()
   if (draw.isReadonly() || draw.isDisabled()) return
-  if (draw.getControl().isSinglePlaceholderCellAllSelected()) {
+  const isAllSelected = draw
+    .getControl()
+    .isSinglePlaceholderCellObjectSelected()
+  console.log(
+    '[pasteDebug] event ' +
+      JSON.stringify({
+        isAllSelected,
+        hasClipboardData: !!evt.clipboardData
+      })
+  )
+  if (isAllSelected) {
+    console.log('[pasteDebug] blocked ' + JSON.stringify({ from: 'event' }))
     evt.preventDefault()
     return
   }
@@ -201,7 +212,7 @@ export function pasteByEvent(host: CanvasEvent, evt: ClipboardEvent) {
     if (item.kind === 'string') {
       if (item.type === 'text/plain' && !isHTML) {
         item.getAsString(plainText => {
-          host.input(plainText)
+          host.input(plainText, true)
         })
         break
       }
@@ -229,6 +240,13 @@ export async function pasteByApi(
 ) {
   const draw = host.getDraw()
   if (draw.isReadonly() || draw.isDisabled()) return
+  console.log(
+    '[pasteDebug] api ' +
+      JSON.stringify({
+        pasteDataLength: pasteData?.length ?? null,
+        isPlainText: options?.isPlainText ?? false
+      })
+  )
   // 自定义粘贴事件
   const { paste } = draw.getOverride()
   if (paste) {
@@ -248,7 +266,7 @@ export async function pasteByApi(
         const pastedText = agentDom.value.slice(beforeValue.length)
         if (pastedText) {
           agentDom.value = ''
-          host.input(pastedText)
+          host.input(pastedText, true)
           return
         }
         if (isPasted) return
@@ -305,7 +323,7 @@ export async function pasteByApi(
   // 传入文本或纯文本模式直接录入，不读取富文本剪贴板
   if (options?.isPlainText || pasteData) {
     if (clipboardText) {
-      host.input(clipboardText)
+      host.input(clipboardText, true)
     }
     return
   }
@@ -313,7 +331,7 @@ export async function pasteByApi(
   const clipboardData = await readSystemClipboard()
   if (!clipboardData?.length) {
     if (clipboardText) {
-      host.input(clipboardText)
+      host.input(clipboardText, true)
     }
     return
   }
@@ -330,7 +348,7 @@ export async function pasteByApi(
       const textBlob = await item.getType('text/plain')
       const text = await textBlob.text()
       if (text) {
-        host.input(text)
+        host.input(text, true)
         isPasted = true
       }
     } else if (item.types.includes('text/html') && isHTML) {
@@ -348,6 +366,6 @@ export async function pasteByApi(
     }
   }
   if (!isPasted && clipboardText) {
-    host.input(clipboardText)
+    host.input(clipboardText, true)
   }
 }

@@ -287,8 +287,8 @@ export class CanvasEvent {
     click.threeClick(this)
   }
 
-  public input(data: string) {
-    input(data, this)
+  public input(data: string, isPaste = false) {
+    input(data, this, isPaste)
   }
 
   public async cut() {

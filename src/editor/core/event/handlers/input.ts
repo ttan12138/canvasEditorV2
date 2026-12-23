@@ -11,10 +11,21 @@ import { formatElementContext } from '../../../utils/element'
 import { applyPlaceholderPasteStyle } from '../../../utils/placeholderStyleSync'
 import { CanvasEvent } from '../CanvasEvent'
 
-export function input(data: string, host: CanvasEvent) {
+export function input(data: string, host: CanvasEvent, isPaste = false) {
   const draw = host.getDraw()
   if (draw.isReadonly() || draw.isDisabled()) return
-  if (draw.getControl().isSinglePlaceholderCellAllSelected()) return
+  if (draw.getControl().isSinglePlaceholderCellObjectSelected()) {
+    console.log(
+      '[pasteDebug] blocked ' +
+        JSON.stringify({ from: 'input', dataLength: data.length })
+    )
+    return
+  }
+  if (isPaste) {
+    console.log(
+      '[pasteDebug] inputPaste ' + JSON.stringify({ dataLength: data.length })
+    )
+  }
   const position = draw.getPosition()
   const cursorPosition = position.getCursorPosition()
   if (!data || !cursorPosition) return
