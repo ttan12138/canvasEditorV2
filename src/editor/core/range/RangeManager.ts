@@ -846,8 +846,11 @@ export class RangeManager {
     }
     // 优先收缩到 VALUE 区间：PLACEHOLDER 只是空值提示，
     // 老数据中可能与 VALUE 并存，不能让它把真实选区吞掉。
+    // 选区内容为 elementList[startIndex + 1 .. endIndex]，startIndex 是选区外左锚点，
+    // 必须从 startIndex + 1 起收集，否则会把左锚点 VALUE 计入并令 startIndex 左移一位，
+    // 导致每次 shrinkBoundary 都多吞一个字符（选区显示与删除范围不一致）。
     const valueIndexList: number[] = []
-    for (let i = Math.max(startIndex, 0); i <= endIndex; i++) {
+    for (let i = Math.max(startIndex + 1, 0); i <= endIndex; i++) {
       if (isValue(elementList[i])) valueIndexList.push(i)
     }
     if (valueIndexList.length) {
@@ -868,14 +871,15 @@ export class RangeManager {
       startElement?.controlComponent === ControlComponent.PLACEHOLDER ||
       endElement?.controlComponent === ControlComponent.PLACEHOLDER
     ) {
+      // 纯 PLACEHOLDER 占位符（尚无 VALUE）的字符本身带 value，不能按 value 截断，
+      // 否则会停在占位符内部而不是回退到 PREFIX 边界，导致替换只删掉末尾若干字符。
       let index = endIndex - 1
       while (index > 0) {
         const preElement = elementList[index]
         if (
           preElement.controlId !== ownerId ||
           preElement.controlComponent === ControlComponent.PREFIX ||
-          preElement.controlComponent === ControlComponent.PRE_TEXT ||
-          (preElement.value && preElement.value !== ZERO)
+          preElement.controlComponent === ControlComponent.PRE_TEXT
         ) {
           break
         }

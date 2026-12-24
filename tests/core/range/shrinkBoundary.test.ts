@@ -72,4 +72,45 @@ describe('RangeManager.shrinkBoundary', () => {
     rangeManager.shrinkBoundary()
     expect(range).toEqual({ startIndex: 1, endIndex: 4 })
   })
+
+  it('选区全为 VALUE 时多次收缩保持幂等，不把左锚点计入选区', () => {
+    const elementList: IElement[] = [
+      { value: ZERO },
+      makeElement(ControlComponent.PREFIX),
+      makeElement(ControlComponent.VALUE, '啊'),
+      makeElement(ControlComponent.VALUE, '啊'),
+      makeElement(ControlComponent.VALUE, '啊'),
+      makeElement(ControlComponent.VALUE, 'a'),
+      makeElement(ControlComponent.VALUE, 'd'),
+      makeElement(ControlComponent.POSTFIX)
+    ]
+    const rangeManager = createRangeManager(elementList)
+    const range = { startIndex: 4, endIndex: 6 }
+    ;(rangeManager as any).range = range
+    rangeManager.shrinkBoundary()
+    expect(range).toEqual({ startIndex: 4, endIndex: 6 })
+    rangeManager.shrinkBoundary()
+    expect(range).toEqual({ startIndex: 4, endIndex: 6 })
+  })
+
+  it('纯 PLACEHOLDER 占位符选区收缩到前缀边界而非停在占位符内部', () => {
+    const elementList: IElement[] = [
+      { value: ZERO },
+      makeElement(ControlComponent.PREFIX),
+      makeElement(ControlComponent.PLACEHOLDER, '_'),
+      makeElement(ControlComponent.PLACEHOLDER, 'B'),
+      makeElement(ControlComponent.PLACEHOLDER, 'R'),
+      makeElement(ControlComponent.PLACEHOLDER, 'E'),
+      makeElement(ControlComponent.PLACEHOLDER, 'A'),
+      makeElement(ControlComponent.PLACEHOLDER, 'S'),
+      makeElement(ControlComponent.PLACEHOLDER, 'T'),
+      makeElement(ControlComponent.PLACEHOLDER, '_'),
+      makeElement(ControlComponent.POSTFIX)
+    ]
+    const rangeManager = createRangeManager(elementList)
+    const range = { startIndex: 1, endIndex: 9 }
+    ;(rangeManager as any).range = range
+    rangeManager.shrinkBoundary()
+    expect(range).toEqual({ startIndex: 1, endIndex: 1 })
+  })
 })

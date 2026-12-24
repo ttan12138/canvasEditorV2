@@ -50,4 +50,14 @@ describe('resolvePlainTextDragAnchor', () => {
   it('命中索引与光标一致时保持不变', () => {
     expect(resolvePlainTextDragAnchor(3, cursor, makePointer(36), true)).toBe(3)
   })
+
+  it('按下点落在光标所在中文字符左半边时沿用光标，不多选左侧字符', () => {
+    const wideCursor = makeCursor(4, 108, 124)
+    expect(resolvePlainTextDragAnchor(3, wideCursor, makePointer(114), true)).toBe(4)
+  })
+
+  it('按下点落在前一字符右半边时保持命中索引', () => {
+    const wideCursor = makeCursor(4, 108, 124)
+    expect(resolvePlainTextDragAnchor(3, wideCursor, makePointer(100), true)).toBe(3)
+  })
 })

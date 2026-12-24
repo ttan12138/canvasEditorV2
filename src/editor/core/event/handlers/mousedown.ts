@@ -29,15 +29,15 @@ export function resolvePlainTextDragAnchor(
   // 应以已有光标为拖拽锚点，否则从光标在字符右侧起拖会多选光标左侧字符。
   if (hitIndex !== cursorIndex - 1 || hitIndex < 0) return hitIndex
   const { leftTop, leftBottom, rightTop } = cursorPosition.coordinate
-  const caretX = rightTop[0]
-  const charWidth = Math.abs(caretX - leftTop[0])
-  const tolerance = Math.max(charWidth / 2, 4)
-  const isNearCaret =
-    pointer.x >= caretX - tolerance &&
-    pointer.x <= caretX + tolerance &&
+  // hitIndex === cursorIndex - 1 既可能来自「光标所在字符的左半边」，
+  // 也可能来自「前一个字符的右半边」。只有按下点仍落在光标所在字符框内
+  // 才视为从已有光标处起拖，沿用 cursorIndex，避免选区多带光标左侧字符。
+  const isOnCursorChar =
+    pointer.x >= leftTop[0] - 1 &&
+    pointer.x <= rightTop[0] + 1 &&
     pointer.y >= leftTop[1] &&
     pointer.y <= leftBottom[1]
-  return isNearCaret ? cursorIndex : hitIndex
+  return isOnCursorChar ? cursorIndex : hitIndex
 }
 
 export function setRangeCache(host: CanvasEvent) {
@@ -193,8 +193,8 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
   const elementList = draw.getElementList()
   let curElement = elementList[curIndex]
   // 光标已在普通文本字符右侧时，按下点可能被命中为左侧字符的左半边，
-  // 此时沿用已有光标作为拖拽锚点，避免选区多带一个字符。
-  curIndex = resolvePlainTextDragAnchor(
+  // 此时沿用已有光标作为拖拽锚点，避免选区多带一个字符；单击定位仍用命中索引。
+  const dragAnchorIndex = resolvePlainTextDragAnchor(
     curIndex,
     position.getCursorPosition(),
     pointer,
@@ -211,11 +211,10 @@ export function mousedown(evt: MouseEvent, host: CanvasEvent) {
       !curElement?.controlId &&
       range.startIndex === range.endIndex
   )
-  curElement = elementList[curIndex]
   // 记录选区开始位置
   host.mouseDownStartPosition = {
     ...positionResult,
-    index: curIndex,
+    index: dragAnchorIndex,
     x: pointer.x,
     y: pointer.y
   }
